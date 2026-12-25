@@ -87,8 +87,8 @@ const Navbar = () => {
         icon: <FaClipboardList />,
       });
       items.push({
-        name: "Evaluation",
-        path: "/increment",
+        name: "Teachers' Evaluation",
+        path: "/teacher-evaluation",
         icon: <FaAward />,
       });
     } else if (user?.role === "head_teacher" || user?.role === "coordinator") {

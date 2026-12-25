@@ -1,11 +1,14 @@
 /**
- * Per-year exclusivity for examination examiner duties.
+ * Per-year exclusivity for examination examiner / question duties.
  * Mirrors server/utils/dutyExclusivity.js
  */
 export const DEFAULT_DUTY_EXCLUSIVITY = {
   hyPreTest: true,
   eTest: true,
   eAnnual: true,
+  qHyPreTest: true,
+  qTest: true,
+  qAnnual: true,
 };
 
 export const EXCLUSIVE_DUTY_GROUPS = [
@@ -30,6 +33,27 @@ export const EXCLUSIVE_DUTY_GROUPS = [
     description:
       "If a teacher already has E-Annual in a year, E-Annual cannot be assigned again for any class or subject.",
   },
+  {
+    id: "qHyPreTest",
+    label: "Q-HY or Q-Pre-Test",
+    types: ["Q-HY", "Q-Pre-Test"],
+    description:
+      "If a teacher already has Q-HY or Q-Pre-Test in a year, neither can be assigned again for any class or subject.",
+  },
+  {
+    id: "qTest",
+    label: "Q-Test",
+    types: ["Q-Test"],
+    description:
+      "If a teacher already has Q-Test in a year, Q-Test cannot be assigned again for any class or subject.",
+  },
+  {
+    id: "qAnnual",
+    label: "Q-Annual",
+    types: ["Q-Annual"],
+    description:
+      "If a teacher already has Q-Annual in a year, Q-Annual cannot be assigned again for any class or subject.",
+  },
 ];
 
 export const normalizeDutyExclusivity = (rules = {}) => ({
@@ -45,6 +69,18 @@ export const normalizeDutyExclusivity = (rules = {}) => ({
     typeof rules.eAnnual === "boolean"
       ? rules.eAnnual
       : DEFAULT_DUTY_EXCLUSIVITY.eAnnual,
+  qHyPreTest:
+    typeof rules.qHyPreTest === "boolean"
+      ? rules.qHyPreTest
+      : DEFAULT_DUTY_EXCLUSIVITY.qHyPreTest,
+  qTest:
+    typeof rules.qTest === "boolean"
+      ? rules.qTest
+      : DEFAULT_DUTY_EXCLUSIVITY.qTest,
+  qAnnual:
+    typeof rules.qAnnual === "boolean"
+      ? rules.qAnnual
+      : DEFAULT_DUTY_EXCLUSIVITY.qAnnual,
 });
 
 export const getExclusiveGroup = (

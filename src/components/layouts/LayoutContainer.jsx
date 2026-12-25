@@ -442,10 +442,27 @@ const LayoutContainer = ({ children }) => {
     if (canRateReportTeachers) {
       items.push(
         { name: "Dashboard", path: "/", icon: FaLayerGroup },
-        { name: "Teachers", path: "/teachers", icon: FaUserTie },
-        { name: "Performance", path: "/performance-report", icon: FaChartBar },
-        { name: "Evaluation", path: "/increment", icon: FaChartBar }
+        { name: "Teachers", path: "/teachers", icon: FaUserTie }
       );
+      if (["admin", "head_teacher"].includes(user?.role)) {
+        items.push({
+          name: "Performance",
+          path: "/performance-report",
+          icon: FaChartBar,
+        });
+      }
+      if (["admin", "head_teacher", "coordinator"].includes(user?.role)) {
+        items.push({
+          name: "Evaluation",
+          path: "/increment",
+          icon: FaChartBar,
+        });
+      }
+      items.push({
+        name: "Teachers' Evaluation",
+        path: "/teacher-evaluation",
+        icon: FaChartBar,
+      });
     }
 
     if (user?.role === "admin") {

@@ -36,6 +36,8 @@ const ProfileHeader = ({
   canEditProfile,
   canDeleteTeacher,
   canUseStaffTools,
+  canObservePerformance,
+  canEvaluateIncrement,
   isEditing,
   setIsEditing,
   navigate,
@@ -100,25 +102,29 @@ const ProfileHeader = ({
                 Report
               </Button>
 
-              <Button
-                onClick={() => toggleModal("classPerformance", true)}
-                variant="secondary"
-                className="px-3 py-2.5 text-sm"
-              >
-                <FaChalkboardTeacher size={13} />
-                Observe
-              </Button>
+              {canObservePerformance && (
+                <Button
+                  onClick={() => toggleModal("classPerformance", true)}
+                  variant="secondary"
+                  className="px-3 py-2.5 text-sm"
+                >
+                  <FaChalkboardTeacher size={13} />
+                  Observe
+                </Button>
+              )}
 
-              <Button
-                onClick={() =>
-                  navigate(`/increment/${teacherDetails._id}`)
-                }
-                variant="secondary"
-                className="px-3 py-2.5 text-sm"
-              >
-                <FaChartLine size={13} />
-                Evaluation
-              </Button>
+              {canEvaluateIncrement && (
+                <Button
+                  onClick={() =>
+                    navigate(`/increment/${teacherDetails._id}`)
+                  }
+                  variant="secondary"
+                  className="px-3 py-2.5 text-sm"
+                >
+                  <FaChartLine size={13} />
+                  Evaluation
+                </Button>
+              )}
             </>
           ) : null}
 

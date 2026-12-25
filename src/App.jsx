@@ -17,6 +17,7 @@ import GrantedLeavesPage from "./pages/GrantedLeavesPage";
 import UserManagementPage from "./pages/UserManagementPage";
 import IncrementEvaluationPage from "./pages/IncrementEvaluationPage";
 import IncrementEvaluatePage from "./pages/IncrementEvaluatePage";
+import TeacherEvaluationPage from "./pages/TeacherEvaluationPage";
 import PayrollAttendancePage from "./pages/PayrollAttendancePage";
 import PayrollSalaryPage from "./pages/PayrollSalaryPage";
 import PayrollClBenefitPage from "./pages/PayrollClBenefitPage";
@@ -36,7 +37,7 @@ function App() {
             element={
               <ProtectedRoute
                 element={<AdminDashboard />}
-                allowedRoles={["admin", "head_teacher", "coordinator", "incharge", "executive"]}
+                allowedRoles={["admin", "head_teacher", "coordinator", "incharge"]}
               />
             }
           />
@@ -136,7 +137,7 @@ function App() {
             element={
               <ProtectedRoute
                 element={<PerformanceReportPage />}
-                allowedRoles={["admin", "head_teacher", "incharge"]}
+                allowedRoles={["admin", "head_teacher"]}
               />
             }
           />
@@ -146,7 +147,7 @@ function App() {
             element={
               <ProtectedRoute
                 element={<IncrementEvaluationPage />}
-                allowedRoles={["admin", "head_teacher", "coordinator", "incharge"]}
+                allowedRoles={["admin", "head_teacher", "coordinator"]}
               />
             }
           />
@@ -156,6 +157,16 @@ function App() {
             element={
               <ProtectedRoute
                 element={<IncrementEvaluatePage />}
+                allowedRoles={["admin", "head_teacher", "coordinator"]}
+              />
+            }
+          />
+
+          <Route
+            path="/teacher-evaluation"
+            element={
+              <ProtectedRoute
+                element={<TeacherEvaluationPage />}
                 allowedRoles={["admin", "head_teacher", "coordinator", "incharge"]}
               />
             }

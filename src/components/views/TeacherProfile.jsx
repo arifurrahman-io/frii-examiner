@@ -62,6 +62,10 @@ const TeacherProfile = ({ teacherId }) => {
   const canUseStaffTools = ["admin", "head_teacher", "coordinator", "incharge"].includes(
     user?.role
   );
+  const canObservePerformance = ["admin", "head_teacher"].includes(user?.role);
+  const canEvaluateIncrement = ["admin", "head_teacher", "coordinator"].includes(
+    user?.role
+  );
 
   // --- 🛠️ Logic Helpers ---
   const dynamicYears = useMemo(() => {
@@ -99,7 +103,7 @@ const TeacherProfile = ({ teacherId }) => {
       setTeacherData(profileRes.data);
       setRoutineSchedule(routinesRes.data || []);
 
-      if (["admin", "head_teacher", "incharge"].includes(user?.role)) {
+      if (["admin", "head_teacher"].includes(user?.role)) {
         const performanceRes = await getTeacherPerformanceSummary(teacherId);
         setPerformanceSummary(performanceRes.data || null);
       } else {
@@ -462,6 +466,8 @@ const TeacherProfile = ({ teacherId }) => {
           canEditProfile={canEditProfile}
           canDeleteTeacher={isAdmin}
           canUseStaffTools={canUseStaffTools}
+          canObservePerformance={canObservePerformance}
+          canEvaluateIncrement={canEvaluateIncrement}
           isEditing={isEditing}
           setIsEditing={setIsEditing}
           navigate={navigate}

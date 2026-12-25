@@ -573,9 +573,9 @@ const ExaminerReportSetupPage = () => {
             Loading assignments
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <div className="space-y-6">
             <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-              <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <h2 className="text-lg font-semibold text-slate-950">
                     Last Date of Exchange
@@ -585,7 +585,22 @@ const ExaminerReportSetupPage = () => {
                     report.
                   </p>
                 </div>
-                <FaGraduationCap className="mt-1 text-teal-700" />
+                <div className="flex items-center gap-3">
+                  <FaGraduationCap className="text-teal-700" />
+                  {exchangeDateRows.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleSaveExchangeDates}
+                      disabled={exchangeDateSaveLoading}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
+                    >
+                      <FaSave />
+                      {exchangeDateSaveLoading
+                        ? "Saving..."
+                        : "Save exchange dates"}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {exchangeDateRows.length === 0 ? (
@@ -593,43 +608,30 @@ const ExaminerReportSetupPage = () => {
                   No assigned subjects found for this class and duty type.
                 </p>
               ) : (
-                <>
-                  <div className="grid max-h-[60vh] grid-cols-1 gap-3 overflow-y-auto sm:grid-cols-2">
-                    {exchangeDateRows.map((row) => (
-                      <label
-                        key={row.key}
-                        className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 p-3"
-                      >
-                        <span className="block truncate text-xs font-semibold text-slate-600">
-                          {row.className} - {row.subjectName}
-                          {row.dutyType ? ` (${row.dutyType})` : ""}
-                        </span>
-                        <input
-                          type="date"
-                          value={exchangeDates[row.key] || ""}
-                          onChange={(event) =>
-                            setExchangeDates((prev) => ({
-                              ...prev,
-                              [row.key]: event.target.value,
-                            }))
-                          }
-                          className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-slate-700 focus:ring-2 focus:ring-slate-200"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSaveExchangeDates}
-                    disabled={exchangeDateSaveLoading}
-                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-100 disabled:opacity-60"
-                  >
-                    <FaSave />
-                    {exchangeDateSaveLoading
-                      ? "Saving..."
-                      : "Save exchange dates"}
-                  </button>
-                </>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                  {exchangeDateRows.map((row) => (
+                    <label
+                      key={row.key}
+                      className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50 p-3"
+                    >
+                      <span className="block truncate text-xs font-semibold text-slate-600">
+                        {row.className} - {row.subjectName}
+                        {row.dutyType ? ` (${row.dutyType})` : ""}
+                      </span>
+                      <input
+                        type="date"
+                        value={exchangeDates[row.key] || ""}
+                        onChange={(event) =>
+                          setExchangeDates((prev) => ({
+                            ...prev,
+                            [row.key]: event.target.value,
+                          }))
+                        }
+                        className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-slate-700 focus:ring-2 focus:ring-slate-200"
+                      />
+                    </label>
+                  ))}
+                </div>
               )}
             </section>
 
@@ -653,7 +655,7 @@ const ExaminerReportSetupPage = () => {
                   No examiner pairs found for this selection.
                 </p>
               ) : (
-                <div className="max-h-[60vh] space-y-3 overflow-y-auto">
+                <div className="space-y-3">
                   {examinerPairRows.map((pair) => (
                     <div
                       key={pair.key}

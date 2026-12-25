@@ -831,9 +831,9 @@ const AdminDashboard = () => {
       },
       {
         icon: FaChartBar,
-        title: "Shift Performance",
-        subtitle: "Ratings in your shift",
-        path: "/performance-report",
+        title: "Teachers' Evaluation",
+        subtitle: "Evaluate teachers in your shift",
+        path: "/teacher-evaluation",
       },
       {
         icon: FaCalendarCheck,

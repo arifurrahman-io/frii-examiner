@@ -317,4 +317,18 @@ export const savePayrollProvidentFund = (payload) =>
 export const getAppSettings = () => api.get("/settings");
 export const updateAppSettings = (payload) => api.put("/settings", payload);
 
+// --- Shift-wise Teacher Evaluation ---
+export const getTeacherEvaluationMeta = () =>
+  api.get("/teacher-evaluations/meta");
+export const updateTeacherEvaluationSettings = (payload) =>
+  api.put("/teacher-evaluations/settings", payload);
+export const getTeachersForEvaluation = (params) =>
+  api.get("/teacher-evaluations/teachers", { params });
+export const getSingleTeacherEvaluation = (teacherId, params) =>
+  api.get(`/teacher-evaluations/${teacherId}`, { params });
+export const saveTeacherEvaluation = (payload) =>
+  api.post("/teacher-evaluations", payload);
+export const deleteTeacherEvaluation = (id) =>
+  api.delete(`/teacher-evaluations/${id}`);
+
 export default api;
