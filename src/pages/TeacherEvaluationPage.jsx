@@ -59,18 +59,18 @@ const getTermMeta = (termValue) =>
 
 const SHORT_CATEGORY_LABELS = {
   subject_teacher: "১. বিষয় শিক্ষক",
-  behavioral: "২. আচরণগত",
-  other_duties: "৩. অন্যান্য দায়িত্ব",
-  class_teacher: "৪. শ্রেণি শিক্ষক",
-  exam_related: "৫. পরীক্ষা সংক্রান্ত",
+  exam_related: "২. পরীক্ষা সংক্রান্ত",
+  behavioral: "৩. আচরণগত",
+  other_duties: "৪. অন্যান্য দায়িত্ব",
+  class_teacher: "৫. শ্রেণি শিক্ষক",
 };
 
 const BUTTON_CATEGORY_LABELS = {
   subject_teacher: "বিষয় শিক্ষক",
+  exam_related: "পরীক্ষা সংক্রান্ত",
   behavioral: "আচরণগত",
   other_duties: "অন্যান্য দায়িত্ব",
   class_teacher: "শ্রেণি শিক্ষক (প্রযোজ্য ক্ষেত্রে)",
-  exam_related: "পরীক্ষা সংক্রান্ত",
 };
 
 const getShortCategoryTitle = (cat, index) => {
