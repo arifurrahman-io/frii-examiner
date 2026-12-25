@@ -98,6 +98,12 @@ const getDutiesForCriterion = (crit, examDutySummary) => {
   return [];
 };
 
+const getEffectiveInputType = (category, criterion) => {
+  if (category?.evaluationMode === "scale") return "scale";
+  if (category?.evaluationMode === "text") return "text";
+  return criterion?.inputType || "scale";
+};
+
 const areAllCriteriaScalesIdentical = (globalScale, category, criteriaList) => {
   const list = criteriaList || category?.criteria || [];
   if (!category || !Array.isArray(list) || list.length === 0) {
@@ -124,17 +130,28 @@ const getTeacherCategoryStats = (evaluation, cat, maxScaleVal) => {
   if (!evaluation || !Array.isArray(evaluation.ratings)) {
     return null;
   }
-  const summaryFromDoc = (evaluation.categoryEvaluations || []).find(
-    (ce) => ce.categoryKey === cat.key
-  );
-  if (summaryFromDoc && summaryFromDoc.maxScore > 0) {
-    return summaryFromDoc;
-  }
   const catRatings = evaluation.ratings.filter((r) => r.categoryKey === cat.key);
   if (catRatings.length === 0) return null;
 
-  const totalScore = catRatings.reduce((sum, r) => sum + Number(r.rating || 0), 0);
-  const maxScore = catRatings.length * maxScaleVal;
+  const summaryFromDoc = (evaluation.categoryEvaluations || []).find(
+    (ce) => ce.categoryKey === cat.key
+  );
+  if (summaryFromDoc) {
+    return {
+      ...summaryFromDoc,
+      isTextOnly: summaryFromDoc.maxScore === 0,
+      commentCount: catRatings.filter((r) => Boolean(r.textValue)).length,
+    };
+  }
+
+  const scoredRatings = catRatings.filter(
+    (r) => r.inputType !== "text" && Number(r.rating) > 0
+  );
+  const totalScore = scoredRatings.reduce(
+    (sum, r) => sum + Number(r.rating || 0),
+    0
+  );
+  const maxScore = scoredRatings.length * maxScaleVal;
   const percentage =
     maxScore > 0 ? Math.round((totalScore / maxScore) * 1000) / 10 : 0;
 
@@ -143,6 +160,8 @@ const getTeacherCategoryStats = (evaluation, cat, maxScaleVal) => {
     totalScore,
     maxScore,
     percentage,
+    isTextOnly: maxScore === 0,
+    commentCount: catRatings.filter((r) => Boolean(r.textValue)).length,
     remarks: "",
   };
 };
@@ -373,10 +392,11 @@ const TeacherEvaluationPage = () => {
     const map = {};
     const tMap = {};
     catRatings.forEach((r) => {
-      if (r.inputType === "text" || (r.textValue && !r.rating)) {
-        tMap[r.criterionKey] = r.textValue || "";
-      } else {
-        map[r.criterionKey] = r.rating;
+      if (r.rating !== null && r.rating !== undefined && Number(r.rating) > 0) {
+        map[r.criterionKey] = Number(r.rating);
+      }
+      if (r.textValue) {
+        tMap[r.criterionKey] = r.textValue;
       }
     });
 
@@ -426,7 +446,8 @@ const TeacherEvaluationPage = () => {
 
     activeModalCriteria.forEach((crit) => {
       requiredCount += 1;
-      if (crit.inputType === "text") {
+      const effType = getEffectiveInputType(selectedCategory, crit);
+      if (effType === "text") {
         const txt = String(textValuesMap[crit.key] || "").trim();
         if (txt) filledCount += 1;
         return;
@@ -439,8 +460,13 @@ const TeacherEvaluationPage = () => {
       maxScore += critMax;
       const val = ratingsMap[crit.key];
       if (val) {
-        filledCount += 1;
         totalScore += Number(val);
+        if (effType === "scale_with_text") {
+          const txt = String(textValuesMap[crit.key] || "").trim();
+          if (txt) filledCount += 1;
+        } else {
+          filledCount += 1;
+        }
       }
     });
 
@@ -477,17 +503,26 @@ const TeacherEvaluationPage = () => {
 
     const ratingsPayload = isSkippingOptional
       ? []
-      : activeModalCriteria.map((crit) =>
-          crit.inputType === "text"
-            ? {
-                criterionKey: crit.key,
-                textValue: String(textValuesMap[crit.key] || "").trim(),
-              }
-            : {
-                criterionKey: crit.key,
-                rating: ratingsMap[crit.key],
-              }
-        );
+      : activeModalCriteria.map((crit) => {
+          const effType = getEffectiveInputType(selectedCategory, crit);
+          if (effType === "text") {
+            return {
+              criterionKey: crit.key,
+              textValue: String(textValuesMap[crit.key] || "").trim(),
+            };
+          }
+          if (effType === "scale_with_text") {
+            return {
+              criterionKey: crit.key,
+              rating: ratingsMap[crit.key],
+              textValue: String(textValuesMap[crit.key] || "").trim(),
+            };
+          }
+          return {
+            criterionKey: crit.key,
+            rating: ratingsMap[crit.key],
+          };
+        });
 
     setSaving(true);
     try {
@@ -861,7 +896,9 @@ const TeacherEvaluationPage = () => {
                                   border: "1px solid #86efac",
                                 }}
                               >
-                                {catStat.totalScore}/{catStat.maxScore}
+                                {catStat.maxScore > 0
+                                  ? `${catStat.totalScore}/${catStat.maxScore}`
+                                  : "মন্তব্য"}
                               </span>
                             ) : isNoDutyNA ? (
                               <span className="shrink-0 text-[9px] font-medium px-1 py-0.5 rounded bg-slate-100 text-slate-500">
@@ -1004,7 +1041,9 @@ const TeacherEvaluationPage = () => {
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold"
                             >
                               <FaCheckCircle />
-                              {catStat.totalScore} / {catStat.maxScore}
+                              {catStat.maxScore > 0
+                                ? `${catStat.totalScore} / ${catStat.maxScore}`
+                                : "মন্তব্য সম্পন্ন"}
                             </span>
                           ) : isTabNoDutyNA ? (
                             <span
@@ -1025,7 +1064,11 @@ const TeacherEvaluationPage = () => {
                           )}
                         </td>
                         <td className="py-3 px-3 text-center font-semibold text-indigo-700">
-                          {catStat ? `${catStat.percentage}%` : "-"}
+                          {catStat
+                            ? catStat.maxScore > 0
+                              ? `${catStat.percentage}%`
+                              : "মন্তব্য"
+                            : "-"}
                         </td>
                         <td className="py-3 px-3 text-right">
                           <button
@@ -1108,7 +1151,11 @@ const TeacherEvaluationPage = () => {
                                 }
                                 title={
                                   catStat
-                                    ? `${cat.titleBn} — মূল্যায়ন সম্পন্ন (${catStat.totalScore}/${catStat.maxScore})`
+                                    ? `${cat.titleBn} — মূল্যায়ন সম্পন্ন (${
+                                        catStat.maxScore > 0
+                                          ? `${catStat.totalScore}/${catStat.maxScore}`
+                                          : "মন্তব্য"
+                                      })`
                                     : isNoDutyNA
                                     ? `${cat.titleBn} — এই টার্মে কোনো পরীক্ষার দায়িত্ব নেই`
                                     : `${cat.titleBn} মূল্যায়ন করুন`
@@ -1155,7 +1202,9 @@ const TeacherEvaluationPage = () => {
                                         border: "1px solid #86efac",
                                       }}
                                     >
-                                      {catStat.totalScore}/{catStat.maxScore}
+                                      {catStat.maxScore > 0
+                                        ? `${catStat.totalScore}/${catStat.maxScore}`
+                                        : "মন্তব্য"}
                                     </span>
                                   </>
                                 ) : isNoDutyNA ? (
@@ -1185,15 +1234,21 @@ const TeacherEvaluationPage = () => {
                       </td>
 
                       <td className="py-3 px-3 text-center whitespace-nowrap">
-                        {ev && ev.maxScore > 0 ? (
-                          <div>
-                            <div className="font-bold text-indigo-700">
-                              {ev.totalScore} / {ev.maxScore}
+                        {ev && (ev.ratings || []).length > 0 ? (
+                          ev.maxScore > 0 ? (
+                            <div>
+                              <div className="font-bold text-indigo-700">
+                                {ev.totalScore} / {ev.maxScore}
+                              </div>
+                              <div className="text-xs text-gray-500">
+                                ({ev.percentage}%)
+                              </div>
                             </div>
-                            <div className="text-xs text-gray-500">
-                              ({ev.percentage}%)
-                            </div>
-                          </div>
+                          ) : (
+                            <span className="font-semibold text-emerald-700 text-xs">
+                              মন্তব্য সম্পন্ন
+                            </span>
+                          )
                         ) : (
                           <span className="text-gray-400 text-xs">বাকি</span>
                         )}
@@ -1475,6 +1530,10 @@ const TeacherEvaluationPage = () => {
                     <div className="lg:hidden divide-y divide-gray-100 bg-white">
                       {activeModalCriteria.map((crit, cIdx) => {
                         const currentVal = ratingsMap[crit.key];
+                        const effType = getEffectiveInputType(
+                          selectedCategory,
+                          crit
+                        );
                         const effScale = getEffectiveScale(
                           meta.ratingScale,
                           selectedCategory,
@@ -1518,20 +1577,8 @@ const TeacherEvaluationPage = () => {
                                 </div>
                               )}
                             </div>
-                            {crit.inputType === "text" ? (
-                              <textarea
-                                rows={2}
-                                value={textValuesMap[crit.key] || ""}
-                                onChange={(e) =>
-                                  setTextValuesMap((prev) => ({
-                                    ...prev,
-                                    [crit.key]: e.target.value,
-                                  }))
-                                }
-                                placeholder="মূল্যায়ন / মন্তব্য লিখুন..."
-                                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                              />
-                            ) : (
+
+                            {effType !== "text" && (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 {effScale.map((scale) => {
                                   const active = currentVal === scale.value;
@@ -1563,6 +1610,32 @@ const TeacherEvaluationPage = () => {
                                 })}
                               </div>
                             )}
+
+                            {(effType === "text" || effType === "scale_with_text") && (
+                              <div className="space-y-1">
+                                {(crit.commentLabelBn || effType === "scale_with_text") && (
+                                  <label className="block text-[11px] font-semibold text-indigo-800">
+                                    {crit.commentLabelBn || "মন্তব্যের বিষয় / মন্তব্য:"}
+                                  </label>
+                                )}
+                                <textarea
+                                  rows={2}
+                                  value={textValuesMap[crit.key] || ""}
+                                  onChange={(e) =>
+                                    setTextValuesMap((prev) => ({
+                                      ...prev,
+                                      [crit.key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={
+                                    crit.commentLabelBn
+                                      ? `${crit.commentLabelBn} লিখুন...`
+                                      : "মূল্যায়ন / মন্তব্য লিখুন..."
+                                  }
+                                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-xs bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                                />
+                              </div>
+                            )}
                           </div>
                         );
                       })}
@@ -1570,7 +1643,9 @@ const TeacherEvaluationPage = () => {
 
                     {/* Desktop & Landscape Tablet Matrix Table or Per-Criterion Custom List (>= lg) */}
                     <div className="hidden lg:block overflow-x-auto">
-                      {!activeModalCriteria.some((c) => c.inputType === "text") &&
+                      {activeModalCriteria.every(
+                        (c) => getEffectiveInputType(selectedCategory, c) === "scale"
+                      ) &&
                       areAllCriteriaScalesIdentical(
                         meta.ratingScale,
                         selectedCategory,
@@ -1668,6 +1743,10 @@ const TeacherEvaluationPage = () => {
                         <div className="divide-y divide-gray-100 bg-white">
                           {activeModalCriteria.map((crit, cIdx) => {
                             const currentVal = ratingsMap[crit.key];
+                            const effType = getEffectiveInputType(
+                              selectedCategory,
+                              crit
+                            );
                             const effScale = getEffectiveScale(
                               meta.ratingScale,
                               selectedCategory,
@@ -1713,20 +1792,8 @@ const TeacherEvaluationPage = () => {
                                     </div>
                                   )}
                                 </div>
-                                {crit.inputType === "text" ? (
-                                  <textarea
-                                    rows={2}
-                                    value={textValuesMap[crit.key] || ""}
-                                    onChange={(e) =>
-                                      setTextValuesMap((prev) => ({
-                                        ...prev,
-                                        [crit.key]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="মূল্যায়ন / মন্তব্য লিখুন..."
-                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-                                  />
-                                ) : (
+
+                                {effType !== "text" && (
                                   <div className="flex flex-wrap gap-2">
                                     {effScale.map((scale) => {
                                       const active = currentVal === scale.value;
@@ -1756,6 +1823,32 @@ const TeacherEvaluationPage = () => {
                                         </button>
                                       );
                                     })}
+                                  </div>
+                                )}
+
+                                {(effType === "text" || effType === "scale_with_text") && (
+                                  <div className="space-y-1">
+                                    {(crit.commentLabelBn || effType === "scale_with_text") && (
+                                      <label className="block text-xs font-semibold text-indigo-800">
+                                        {crit.commentLabelBn || "মন্তব্যের বিষয় / মন্তব্য:"}
+                                      </label>
+                                    )}
+                                    <textarea
+                                      rows={2}
+                                      value={textValuesMap[crit.key] || ""}
+                                      onChange={(e) =>
+                                        setTextValuesMap((prev) => ({
+                                          ...prev,
+                                          [crit.key]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder={
+                                        crit.commentLabelBn
+                                          ? `${crit.commentLabelBn} লিখুন...`
+                                          : "মূল্যায়ন / মন্তব্য লিখুন..."
+                                      }
+                                      className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                                    />
                                   </div>
                                 )}
                               </div>
@@ -1800,11 +1893,22 @@ const TeacherEvaluationPage = () => {
                   <>
                     সম্পন্ন:{" "}
                     <span className="font-bold">{liveStats.filledCount}</span> /{" "}
-                    {liveStats.requiredCount} | এই বিভাগের স্কোর:{" "}
-                    <span className="font-bold text-indigo-700">
-                      {liveStats.totalScore} / {liveStats.maxScore}
-                    </span>{" "}
-                    ({liveStats.percentage}%)
+                    {liveStats.requiredCount}
+                    {liveStats.maxScore > 0 ? (
+                      <>
+                        {" "}
+                        | এই বিভাগের স্কোর:{" "}
+                        <span className="font-bold text-indigo-700">
+                          {liveStats.totalScore} / {liveStats.maxScore}
+                        </span>{" "}
+                        ({liveStats.percentage}%)
+                      </>
+                    ) : (
+                      <span className="text-indigo-700 font-semibold">
+                        {" "}
+                        | মন্তব্য ভিত্তিক মূল্যায়ন
+                      </span>
+                    )}
                   </>
                 )}
               </div>
@@ -2023,7 +2127,9 @@ const TeacherEvaluationPage = () => {
                       className="py-1.5 px-2 text-center whitespace-nowrap font-semibold"
                     >
                       {catStat
-                        ? `${catStat.totalScore} / ${catStat.maxScore}`
+                        ? catStat.maxScore > 0
+                          ? `${catStat.totalScore} / ${catStat.maxScore}`
+                          : "মন্তব্য সম্পন্ন"
                         : activeTabCategoryObj.optional ||
                           getApplicableCriteriaForTeacher(activeTabCategoryObj, t)
                             .length === 0
@@ -2034,13 +2140,41 @@ const TeacherEvaluationPage = () => {
                       style={{ border: "1px solid #64748b" }}
                       className="py-1.5 px-2 text-center whitespace-nowrap font-semibold"
                     >
-                      {catStat ? `${catStat.percentage}%` : "-"}
+                      {catStat
+                        ? catStat.maxScore > 0
+                          ? `${catStat.percentage}%`
+                          : "-"
+                        : "-"}
                     </td>
                     <td
                       style={{ border: "1px solid #64748b" }}
                       className="py-1.5 px-2 text-slate-700"
                     >
-                      {catStat?.remarks || "-"}
+                      {(() => {
+                        const critMap = new Map(
+                          (activeTabCategoryObj.criteria || []).map((cr) => [
+                            cr.key,
+                            cr,
+                          ])
+                        );
+                        const itemNotes = (ev?.ratings || [])
+                          .filter(
+                            (r) =>
+                              r.categoryKey === activeTabCategoryObj.key &&
+                              r.textValue
+                          )
+                          .map((r) => {
+                            const cr = critMap.get(r.criterionKey);
+                            const label =
+                              cr?.commentLabelBn || cr?.titleBn || "";
+                            return label ? `${label}: ${r.textValue}` : r.textValue;
+                          });
+                        const allNotes = [
+                          ...itemNotes,
+                          catStat?.remarks || "",
+                        ].filter(Boolean);
+                        return allNotes.length > 0 ? allNotes.join(" | ") : "-";
+                      })()}
                     </td>
                   </tr>
                 );
@@ -2085,7 +2219,9 @@ const TeacherEvaluationPage = () => {
                       >
                         {catStat ? (
                           <span className="font-semibold">
-                            {catStat.totalScore}/{catStat.maxScore}
+                            {catStat.maxScore > 0
+                              ? `${catStat.totalScore}/${catStat.maxScore}`
+                              : "মন্তব্য"}
                           </span>
                         ) : (
                           <span className="text-slate-400">
@@ -2242,8 +2378,14 @@ const TeacherEvaluationPage = () => {
                           key: `cat_${Date.now()}`,
                           titleBn: "নতুন বিভাগ",
                           optional: false,
+                          evaluationMode: "mixed",
                           criteria: [
-                            { key: `crit_${Date.now()}`, titleBn: "নতুন বিষয়" },
+                            {
+                              key: `crit_${Date.now()}`,
+                              titleBn: "নতুন বিষয়",
+                              inputType: "scale",
+                              commentLabelBn: "",
+                            },
                           ],
                         },
                       ])
@@ -2259,7 +2401,7 @@ const TeacherEvaluationPage = () => {
                     key={cat.key || cIdx}
                     className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50/40"
                   >
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
                       <input
                         type="text"
                         value={cat.titleBn}
@@ -2271,9 +2413,43 @@ const TeacherEvaluationPage = () => {
                             )
                           );
                         }}
-                        className="flex-1 border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-semibold"
+                        className="flex-1 min-w-[200px] border border-gray-300 rounded-lg px-3 py-1.5 text-sm font-semibold"
                         placeholder="বিভাগের নাম"
                       />
+                      <select
+                        value={cat.evaluationMode || "mixed"}
+                        onChange={(e) => {
+                          const nextMode = e.target.value;
+                          setEditCategories((prev) =>
+                            prev.map((c, i) => {
+                              if (i !== cIdx) return c;
+                              const nextCriteria = (c.criteria || []).map((cr) => {
+                                if (nextMode === "scale") {
+                                  return { ...cr, inputType: "scale" };
+                                }
+                                if (nextMode === "text") {
+                                  return { ...cr, inputType: "text" };
+                                }
+                                return cr;
+                              });
+                              return {
+                                ...c,
+                                evaluationMode: nextMode,
+                                criteria: nextCriteria,
+                              };
+                            })
+                          );
+                        }}
+                        className="border border-indigo-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold bg-white text-indigo-800"
+                        style={{ minHeight: "34px" }}
+                        title="এই বিভাগের মূল্যায়নের পদ্ধতি"
+                      >
+                        <option value="scale">বিভাগের ধরন: শুধু সিলেকশন</option>
+                        <option value="text">বিভাগের ধরন: শুধু মন্তব্য</option>
+                        <option value="mixed">
+                          বিভাগের ধরন: কিছু সিলেকশন ও কিছু মন্তব্য
+                        </option>
+                      </select>
                       <label className="inline-flex items-center gap-1.5 text-xs text-gray-700 bg-white px-2.5 py-1.5 rounded-lg border border-gray-200">
                         <input
                           type="checkbox"
@@ -2289,36 +2465,38 @@ const TeacherEvaluationPage = () => {
                         />
                         ঐচ্ছিক (প্রযোজ্য ক্ষেত্রে)
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditCategories((prev) =>
-                            prev.map((c, i) => {
-                              if (i !== cIdx) return c;
-                              const hasCustom =
-                                Array.isArray(c.ratingScale) &&
-                                c.ratingScale.length > 0;
-                              return {
-                                ...c,
-                                ratingScale: hasCustom
-                                  ? undefined
-                                  : editScale.map((s) => ({ ...s })),
-                              };
-                            })
-                          );
-                        }}
-                        className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition ${
-                          Array.isArray(cat.ratingScale) &&
+                      {cat.evaluationMode !== "text" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditCategories((prev) =>
+                              prev.map((c, i) => {
+                                if (i !== cIdx) return c;
+                                const hasCustom =
+                                  Array.isArray(c.ratingScale) &&
+                                  c.ratingScale.length > 0;
+                                return {
+                                  ...c,
+                                  ratingScale: hasCustom
+                                    ? undefined
+                                    : editScale.map((s) => ({ ...s })),
+                                };
+                              })
+                            );
+                          }}
+                          className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition ${
+                            Array.isArray(cat.ratingScale) &&
+                            cat.ratingScale.length > 0
+                              ? "bg-amber-50 text-amber-800 border-amber-300"
+                              : "bg-white text-gray-600 border-gray-200 hover:bg-indigo-50"
+                          }`}
+                        >
+                          {Array.isArray(cat.ratingScale) &&
                           cat.ratingScale.length > 0
-                            ? "bg-amber-50 text-amber-800 border-amber-300"
-                            : "bg-white text-gray-600 border-gray-200 hover:bg-indigo-50"
-                        }`}
-                      >
-                        {Array.isArray(cat.ratingScale) &&
-                        cat.ratingScale.length > 0
-                          ? "ডিফল্ট মানদণ্ড ব্যবহার করুন"
-                          : "বিভাগের নিজস্ব মানদণ্ড"}
-                      </button>
+                            ? "ডিফল্ট মানদণ্ড ব্যবহার করুন"
+                            : "বিভাগের নিজস্ব মানদণ্ড"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -2443,9 +2621,11 @@ const TeacherEvaluationPage = () => {
                         </div>
                       )}
 
-                    <div className="space-y-2 pl-2 border-l-2 border-indigo-200">
+                    <div className="space-y-2.5 pl-2 border-l-2 border-indigo-200">
                       {(cat.criteria || []).map((crit, kIdx) => {
+                        const effInputType = getEffectiveInputType(cat, crit);
                         const hasCritScale =
+                          effInputType !== "text" &&
                           Array.isArray(crit.ratingScale) &&
                           crit.ratingScale.length > 0;
                         return (
@@ -2472,7 +2652,11 @@ const TeacherEvaluationPage = () => {
                                   );
                                 }}
                                 className="flex-1 min-w-[180px] border border-gray-300 rounded-lg px-3 py-1.5 text-xs bg-white"
-                                placeholder="মূল্যায়নের বিষয়"
+                                placeholder={
+                                  effInputType === "text"
+                                    ? "মন্তব্যের বিষয় লিখুন..."
+                                    : "মূল্যায়নের বিষয়"
+                                }
                               />
                               <select
                                 value={crit.dynamicDutyFilter || "none"}
@@ -2505,36 +2689,49 @@ const TeacherEvaluationPage = () => {
                                 <option value="examiner">ডায়নামিক: পরীক্ষক দায়িত্ব (E-*)</option>
                                 <option value="scrutinizer">ডায়নামিক: স্ক্রুটিনাইজার (S-*)</option>
                               </select>
-                              <select
-                                value={crit.inputType || "scale"}
-                                onChange={(e) => {
-                                  const nextType = e.target.value;
-                                  setEditCategories((prev) =>
-                                    prev.map((c, i) =>
-                                      i === cIdx
-                                        ? {
-                                            ...c,
-                                            criteria: c.criteria.map((cr, j) =>
-                                              j === kIdx
-                                                ? {
-                                                    ...cr,
-                                                    inputType: nextType,
-                                                  }
-                                                : cr
-                                            ),
-                                          }
-                                        : c
-                                    )
-                                  );
-                                }}
-                                className="border border-gray-300 rounded-lg px-2 py-1 text-[11px] bg-white"
-                                style={{ minHeight: "32px" }}
-                                title="মূল্যায়নের ধরন"
-                              >
-                                <option value="scale">সিলেকশন (মানদণ্ড)</option>
-                                <option value="text">টেক্সট / মন্তব্য</option>
-                              </select>
-                              {crit.inputType !== "text" && (
+                              {cat.evaluationMode === "scale" ? (
+                                <span className="px-2 py-1 rounded border border-gray-200 bg-gray-100 text-[11px] text-gray-600 whitespace-nowrap">
+                                  শুধু সিলেকশন
+                                </span>
+                              ) : cat.evaluationMode === "text" ? (
+                                <span className="px-2 py-1 rounded border border-amber-200 bg-amber-50 text-[11px] text-amber-800 whitespace-nowrap">
+                                  শুধু মন্তব্য
+                                </span>
+                              ) : (
+                                <select
+                                  value={crit.inputType || "scale"}
+                                  onChange={(e) => {
+                                    const nextType = e.target.value;
+                                    setEditCategories((prev) =>
+                                      prev.map((c, i) =>
+                                        i === cIdx
+                                          ? {
+                                              ...c,
+                                              criteria: c.criteria.map((cr, j) =>
+                                                j === kIdx
+                                                  ? {
+                                                      ...cr,
+                                                      inputType: nextType,
+                                                    }
+                                                  : cr
+                                              ),
+                                            }
+                                          : c
+                                      )
+                                    );
+                                  }}
+                                  className="border border-gray-300 rounded-lg px-2 py-1 text-[11px] bg-white font-medium"
+                                  style={{ minHeight: "32px" }}
+                                  title="মূল্যায়নের ধরন নির্বাচন করুন"
+                                >
+                                  <option value="scale">শুধু সিলেকশন (মানদণ্ড)</option>
+                                  <option value="text">শুধু মন্তব্য</option>
+                                  <option value="scale_with_text">
+                                    সিলেকশন ও মন্তব্য (উভয়ই)
+                                  </option>
+                                </select>
+                              )}
+                              {effInputType !== "text" && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2596,6 +2793,43 @@ const TeacherEvaluationPage = () => {
                                 <FaTrash size={12} />
                               </button>
                             </div>
+
+                            {(effInputType === "text" ||
+                              effInputType === "scale_with_text") && (
+                              <div className="ml-3 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                                <span className="text-[11px] font-semibold text-indigo-700 whitespace-nowrap">
+                                  মন্তব্যের বিষয় / নির্দেশিকা:
+                                </span>
+                                <input
+                                  type="text"
+                                  value={crit.commentLabelBn || ""}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setEditCategories((prev) =>
+                                      prev.map((c, i) =>
+                                        i === cIdx
+                                          ? {
+                                              ...c,
+                                              criteria: c.criteria.map(
+                                                (cr, j) =>
+                                                  j === kIdx
+                                                    ? {
+                                                        ...cr,
+                                                        commentLabelBn: val,
+                                                      }
+                                                    : cr
+                                              ),
+                                            }
+                                          : c
+                                      )
+                                    );
+                                  }}
+                                  placeholder="যেমন: বিলম্বের কারণ / বিশেষ পর্যবেক্ষণ / উন্নতির ক্ষেত্র (ঐচ্ছিক)"
+                                  className="flex-1 border border-indigo-200 rounded-lg px-2.5 py-1 text-[11px] bg-white"
+                                  style={{ minHeight: "30px" }}
+                                />
+                              </div>
+                            )}
 
                             {hasCritScale && (
                               <div className="ml-3 p-2 rounded-lg bg-indigo-50/50 border border-indigo-200 space-y-1.5">
@@ -2757,32 +2991,72 @@ const TeacherEvaluationPage = () => {
                           </div>
                         );
                       })}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setEditCategories((prev) =>
-                            prev.map((c, i) =>
-                              i === cIdx
-                                ? {
-                                    ...c,
-                                    criteria: [
-                                      ...(c.criteria || []),
-                                      {
-                                        key: `crit_${Date.now()}_${
-                                          c.criteria.length
-                                        }`,
-                                        titleBn: "",
-                                      },
-                                    ],
-                                  }
-                                : c
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditCategories((prev) =>
+                              prev.map((c, i) =>
+                                i === cIdx
+                                  ? {
+                                      ...c,
+                                      criteria: [
+                                        ...(c.criteria || []),
+                                        {
+                                          key: `crit_${Date.now()}_${
+                                            c.criteria.length
+                                          }`,
+                                          titleBn: "",
+                                          inputType:
+                                            c.evaluationMode === "text"
+                                              ? "text"
+                                              : "scale",
+                                          commentLabelBn: "",
+                                        },
+                                      ],
+                                    }
+                                  : c
+                              )
                             )
-                          )
-                        }
-                        className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-medium mt-1"
-                      >
-                        <FaPlus size={10} /> বিষয় যোগ করুন
-                      </button>
+                          }
+                          className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-semibold"
+                        >
+                          <FaPlus size={10} />{" "}
+                          {cat.evaluationMode === "text"
+                            ? "মন্তব্যের বিষয় যোগ করুন"
+                            : "সিলেকশন বিষয় যোগ করুন"}
+                        </button>
+                        {(cat.evaluationMode || "mixed") === "mixed" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditCategories((prev) =>
+                                prev.map((c, i) =>
+                                  i === cIdx
+                                    ? {
+                                        ...c,
+                                        criteria: [
+                                          ...(c.criteria || []),
+                                          {
+                                            key: `comment_${Date.now()}_${
+                                              c.criteria.length
+                                            }`,
+                                            titleBn: "",
+                                            inputType: "text",
+                                            commentLabelBn: "",
+                                          },
+                                        ],
+                                      }
+                                    : c
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-xs text-amber-700 hover:text-amber-900 font-semibold"
+                          >
+                            <FaPlus size={10} /> মন্তব্যের বিষয় যোগ করুন
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
