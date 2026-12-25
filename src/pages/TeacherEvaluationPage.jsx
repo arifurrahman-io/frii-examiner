@@ -27,6 +27,36 @@ import { useAuth } from "../context/AuthContext";
 const CURRENT_YEAR = new Date().getFullYear();
 const YEAR_OPTIONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 
+const TERM_OPTIONS = [
+  {
+    value: "Half-Yearly",
+    label: "অর্ধবার্ষিক / প্রাক-নির্বাচনী (Half-Yearly / Pre-Test)",
+    shortBn: "অর্ধবার্ষিক / প্রাক-নির্বাচনী",
+    dutyContextLabel: "অর্ধবার্ষিক / প্রাক-নির্বাচনী: HY / Pre-Test",
+    qCodes: "Q-HY / Q-Pre-Test",
+    eCodes: "E-HY / E-Pre-Test",
+  },
+  {
+    value: "Test",
+    label: "নির্বাচনী (Test)",
+    shortBn: "নির্বাচনী (Test)",
+    dutyContextLabel: "নির্বাচনী: Test",
+    qCodes: "Q-Test",
+    eCodes: "E-Test",
+  },
+  {
+    value: "Annual",
+    label: "বার্ষিক (Annual)",
+    shortBn: "বার্ষিক (Annual)",
+    dutyContextLabel: "বার্ষিক: Annual",
+    qCodes: "Q-Annual",
+    eCodes: "E-Annual",
+  },
+];
+
+const getTermMeta = (termValue) =>
+  TERM_OPTIONS.find((t) => t.value === termValue) || TERM_OPTIONS[2];
+
 const SHORT_CATEGORY_LABELS = {
   subject_teacher: "১. বিষয় শিক্ষক",
   behavioral: "২. আচরণগত",
@@ -731,8 +761,11 @@ const TeacherEvaluationPage = () => {
             onChange={(e) => setTerm(e.target.value)}
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
           >
-            <option value="Annual">বার্ষিক (Annual)</option>
-            <option value="Half-Yearly">অর্ধবার্ষিক (Half-Yearly)</option>
+            {TERM_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -1277,7 +1310,7 @@ const TeacherEvaluationPage = () => {
                 </h2>
                 <p className="text-xs text-gray-600">
                   শিফট: {selectedTeacher.campus?.name} | বছর: {year} (
-                  {term === "Annual" ? "বার্ষিক" : "অর্ধবার্ষিক"})
+                  {getTermMeta(term).shortBn})
                 </p>
               </div>
               <button
@@ -1307,10 +1340,7 @@ const TeacherEvaluationPage = () => {
                       <FaClipboardCheck className="text-indigo-600 shrink-0" />
                       <span>
                         নির্ধারিত পরীক্ষার দায়িত্ব ({year} —{" "}
-                        {term === "Annual"
-                          ? "বার্ষিক: Annual / Test"
-                          : "অর্ধবার্ষিক: HY / Pre-Test"}
-                        )
+                        {getTermMeta(term).dutyContextLabel})
                       </span>
                     </div>
                     <span
@@ -1354,11 +1384,7 @@ const TeacherEvaluationPage = () => {
                               : "#64748b",
                           }}
                         >
-                          প্রশ্নপত্র প্রণয়ন দায়িত্ব (
-                          {term === "Annual"
-                            ? "Q-Annual / Q-Test"
-                            : "Q-HY / Q-Pre-Test"}
-                          )
+                          প্রশ্নপত্র প্রণয়ন দায়িত্ব ({getTermMeta(term).qCodes})
                         </span>
                         <span
                           style={{
@@ -1425,11 +1451,7 @@ const TeacherEvaluationPage = () => {
                               : "#64748b",
                           }}
                         >
-                          পরীক্ষক দায়িত্ব (
-                          {term === "Annual"
-                            ? "E-Annual / E-Test"
-                            : "E-HY / E-Pre-Test"}
-                          )
+                          পরীক্ষক দায়িত্ব ({getTermMeta(term).eCodes})
                         </span>
                         <span
                           style={{
@@ -1507,9 +1529,7 @@ const TeacherEvaluationPage = () => {
                       এই টার্মে এই শিক্ষকের জন্য কোনো পরীক্ষা সংক্রান্ত দায়িত্ব বরাদ্দ নেই
                     </div>
                     <p className="text-xs text-slate-500 max-w-md mx-auto">
-                      {year} শিক্ষাবর্ষের{" "}
-                      {term === "Annual" ? "বার্ষিক (Annual / Test)" : "অর্ধবার্ষিক (HY / Pre-Test)"}{" "}
-                      টার্মে উক্ত শিক্ষকের নামে কোনো প্রশ্নপত্র প্রণয়ন (Q-*) বা পরীক্ষক (E-*) দায়িত্ব না থাকায় এই বিভাগে কোনো মূল্যায়ন করার প্রয়োজন নেই।
+                      {year} শিক্ষাবর্ষের {getTermMeta(term).label} টার্মে উক্ত শিক্ষকের নামে কোনো প্রশ্নপত্র প্রণয়ন ({getTermMeta(term).qCodes}) বা পরীক্ষক ({getTermMeta(term).eCodes}) দায়িত্ব না থাকায় এই বিভাগে কোনো মূল্যায়ন করার প্রয়োজন নেই।
                     </p>
                   </div>
                 )}
@@ -1955,9 +1975,7 @@ const TeacherEvaluationPage = () => {
             <div>
               <span className="font-semibold">শিক্ষাবর্ষ:</span> {year} |{" "}
               <span className="font-semibold">টার্ম:</span>{" "}
-              {term === "Annual"
-                ? "বার্ষিক (Annual)"
-                : "অর্ধবার্ষিক (Half-Yearly)"}
+              {getTermMeta(term).label}
             </div>
             <div>
               <span className="font-semibold">প্রিন্টের তারিখ:</span>{" "}
