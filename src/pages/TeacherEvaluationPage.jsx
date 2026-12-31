@@ -285,9 +285,14 @@ const TeacherEvaluationPage = () => {
       : 5;
   }, [meta.ratingScale]);
 
-  const mandatoryCategories = useMemo(
-    () => meta.categories.filter((c) => !c.optional),
+  const activeCategories = useMemo(
+    () => meta.categories.filter((c) => c.isEnabled !== false),
     [meta.categories]
+  );
+
+  const mandatoryCategories = useMemo(
+    () => activeCategories.filter((c) => !c.optional),
+    [activeCategories]
   );
 
   const isTeacherFullyEvaluated = useCallback(
@@ -596,10 +601,17 @@ const TeacherEvaluationPage = () => {
         categories: editCategories,
       });
       if (res.data?.success) {
+        const nextCats = res.data.categories || [];
         setMeta({
           ratingScale: res.data.ratingScale || [],
-          categories: res.data.categories || [],
+          categories: nextCats,
         });
+        if (
+          activeCategoryTab !== "all" &&
+          !nextCats.some((c) => c.key === activeCategoryTab && c.isEnabled !== false)
+        ) {
+          setActiveCategoryTab("all");
+        }
         toast.success("মূল্যায়ন বিষয় ও মানদণ্ড সফলভাবে সংরক্ষণ করা হয়েছে");
         setShowSettingsModal(false);
       }
@@ -623,8 +635,8 @@ const TeacherEvaluationPage = () => {
   }, [campusId, branches]);
 
   const activeTabCategoryObj = useMemo(
-    () => meta.categories.find((c) => c.key === activeCategoryTab) || null,
-    [meta.categories, activeCategoryTab]
+    () => activeCategories.find((c) => c.key === activeCategoryTab) || null,
+    [activeCategories, activeCategoryTab]
   );
 
   return (
@@ -683,7 +695,7 @@ const TeacherEvaluationPage = () => {
           >
             সকল বিভাগ
           </button>
-          {meta.categories.map((cat, idx) => {
+          {activeCategories.map((cat, idx) => {
             const isActive = activeCategoryTab === cat.key;
             return (
               <button
@@ -701,6 +713,11 @@ const TeacherEvaluationPage = () => {
               </button>
             );
           })}
+          {activeCategories.length === 0 && (
+            <span className="px-2.5 py-1 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg">
+              বর্তমানে কোনো মূল্যায়ন বিভাগ চালু নেই
+            </span>
+          )}
         </div>
       </div>
 
@@ -863,8 +880,13 @@ const TeacherEvaluationPage = () => {
                     মূল্যায়নের বিষয়
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(activeTabCategoryObj ? [activeTabCategoryObj] : meta.categories).map(
-                      (cat, cIdx) => {
+                    {(activeTabCategoryObj ? [activeTabCategoryObj] : activeCategories).length === 0 ? (
+                      <div className="col-span-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                        বর্তমানে কোনো মূল্যায়ন বিভাগ চালু নেই
+                      </div>
+                    ) : (
+                      (activeTabCategoryObj ? [activeTabCategoryObj] : activeCategories).map(
+                        (cat, cIdx) => {
                         const catStat = getTeacherCategoryStats(ev, cat, maxScaleVal);
                         const hasDynamic = (cat.criteria || []).some(
                           (cr) => cr.dynamicDutyFilter && cr.dynamicDutyFilter !== "none"
@@ -946,7 +968,7 @@ const TeacherEvaluationPage = () => {
                             ) : null}
                           </button>
                         );
-                      }
+                      })
                     )}
                   </div>
                 </div>
@@ -1156,10 +1178,15 @@ const TeacherEvaluationPage = () => {
                         </span>
                       </td>
 
-                      {/* Combined "মূল্যায়নের বিষয়" cell containing the separate category buttons */}
+                      {/* Combined "মূল্যায়নের বিষয়" cell containing the active category buttons */}
                       <td className="py-2.5 px-3">
                         <div className="flex flex-wrap items-center justify-center gap-1.5">
-                          {meta.categories.map((cat, cIdx) => {
+                          {activeCategories.length === 0 ? (
+                            <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1">
+                              কোনো মূল্যায়ন বিভাগ চালু নেই
+                            </span>
+                          ) : (
+                            activeCategories.map((cat, cIdx) => {
                             const catStat = getTeacherCategoryStats(
                               ev,
                               cat,
@@ -1262,7 +1289,8 @@ const TeacherEvaluationPage = () => {
                                 )}
                               </button>
                             );
-                          })}
+                          })
+                          )}
                         </div>
                       </td>
 
@@ -2080,7 +2108,7 @@ const TeacherEvaluationPage = () => {
                 </>
               ) : (
                 <>
-                  {meta.categories.map((cat, idx) => (
+                  {activeCategories.map((cat, idx) => (
                     <th
                       key={cat.key}
                       style={{ border: "1px solid #475569" }}
@@ -2224,7 +2252,7 @@ const TeacherEvaluationPage = () => {
                   >
                     {t.campus?.name || "-"}
                   </td>
-                  {meta.categories.map((cat) => {
+                  {activeCategories.map((cat) => {
                     const catStat = getTeacherCategoryStats(ev, cat, maxScaleVal);
                     const isCatNA =
                       cat.optional ||
@@ -2395,6 +2423,7 @@ const TeacherEvaluationPage = () => {
                         {
                           key: `cat_${Date.now()}`,
                           titleBn: "নতুন বিভাগ",
+                          isEnabled: true,
                           optional: false,
                           evaluationMode: "mixed",
                           criteria: [
@@ -2414,12 +2443,55 @@ const TeacherEvaluationPage = () => {
                   </button>
                 </div>
 
-                {editCategories.map((cat, cIdx) => (
+                {editCategories.map((cat, cIdx) => {
+                  const catEnabled = cat.isEnabled !== false;
+                  return (
                   <div
                     key={cat.key || cIdx}
-                    className="border border-gray-200 rounded-xl p-4 space-y-3 bg-gray-50/40"
+                    style={{
+                      backgroundColor: catEnabled ? "#ffffff" : "#f8fafc",
+                      borderColor: catEnabled ? "#cbd5e1" : "#e2e8f0",
+                    }}
+                    className={`border rounded-xl p-4 space-y-3 transition ${
+                      catEnabled ? "" : "opacity-80"
+                    }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditCategories((prev) =>
+                            prev.map((c, i) =>
+                              i === cIdx
+                                ? { ...c, isEnabled: c.isEnabled === false }
+                                : c
+                            )
+                          )
+                        }
+                        style={
+                          catEnabled
+                            ? {
+                                backgroundColor: "#dcfce7",
+                                borderColor: "#16a34a",
+                                color: "#14532d",
+                              }
+                            : {
+                                backgroundColor: "#f1f5f9",
+                                borderColor: "#94a3b8",
+                                color: "#475569",
+                              }
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold whitespace-nowrap transition hover:opacity-90"
+                        title="এই বিভাগের মূল্যায়ন চালু বা বন্ধ করুন"
+                      >
+                        <span
+                          className="inline-block h-2.5 w-2.5 rounded-full"
+                          style={{
+                            backgroundColor: catEnabled ? "#16a34a" : "#94a3b8",
+                          }}
+                        />
+                        {catEnabled ? "চালু (UI-এ দেখাবে)" : "বন্ধ (UI-এ লুকানো)"}
+                      </button>
                       <input
                         type="text"
                         value={cat.titleBn}
@@ -3077,7 +3149,8 @@ const TeacherEvaluationPage = () => {
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
