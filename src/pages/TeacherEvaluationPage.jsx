@@ -112,8 +112,34 @@ const isCriterionApplicableForTeacher = (crit, examDutySummary) => {
   return true;
 };
 
+const hasCategorySubSections = (cat) =>
+  Boolean(cat && Array.isArray(cat.subSections) && cat.subSections.length > 0);
+
+const getApplicableSubSectionsForTeacher = (category, teacher) => {
+  if (!hasCategorySubSections(category)) return [];
+  return category.subSections.filter((sub) =>
+    isCriterionApplicableForTeacher(sub, teacher?.examDutySummary)
+  );
+};
+
+const getEffectiveScaleWithSub = (globalScale, category, subSection, criterion) => {
+  if (criterion && Array.isArray(criterion.ratingScale) && criterion.ratingScale.length > 0) {
+    return criterion.ratingScale;
+  }
+  if (subSection && Array.isArray(subSection.ratingScale) && subSection.ratingScale.length > 0) {
+    return subSection.ratingScale;
+  }
+  return getEffectiveScale(globalScale, category, criterion);
+};
+
 const getApplicableCriteriaForTeacher = (category, teacher) => {
-  if (!category || !Array.isArray(category.criteria)) return [];
+  if (!category) return [];
+  if (hasCategorySubSections(category)) {
+    return getApplicableSubSectionsForTeacher(category, teacher).flatMap((sub) =>
+      (sub.criteria || []).map((cr) => ({ ...cr, _sub: sub }))
+    );
+  }
+  if (!Array.isArray(category.criteria)) return [];
   return category.criteria.filter((cr) =>
     isCriterionApplicableForTeacher(cr, teacher?.examDutySummary)
   );
@@ -215,6 +241,7 @@ const TeacherEvaluationPage = () => {
   const [notApplicable, setNotApplicable] = useState(false);
   const [ratingsMap, setRatingsMap] = useState({});
   const [textValuesMap, setTextValuesMap] = useState({});
+  const [subResponsesMap, setSubResponsesMap] = useState({});
   const [remarks, setRemarks] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -403,6 +430,11 @@ const TeacherEvaluationPage = () => {
     [meta.categories, selectedCategoryKey]
   );
 
+  const activeModalSubSections = useMemo(() => {
+    if (!selectedCategory || !selectedTeacher) return [];
+    return getApplicableSubSectionsForTeacher(selectedCategory, selectedTeacher);
+  }, [selectedCategory, selectedTeacher]);
+
   const activeModalCriteria = useMemo(() => {
     if (!selectedCategory || !selectedTeacher) return [];
     return getApplicableCriteriaForTeacher(selectedCategory, selectedTeacher);
@@ -427,7 +459,7 @@ const TeacherEvaluationPage = () => {
     const map = {};
     const tMap = {};
     catRatings.forEach((r) => {
-      if (r.rating !== null && r.rating !== undefined && Number(r.rating) > 0) {
+      if (r.rating !== null && r.rating !== undefined && r.rating !== "") {
         map[r.criterionKey] = Number(r.rating);
       }
       if (r.textValue) {
@@ -435,8 +467,22 @@ const TeacherEvaluationPage = () => {
       }
     });
 
+    const sMap = {};
+    (ev?.subSectionResponses || [])
+      .filter((sr) => sr.categoryKey === categoryKey)
+      .forEach((sr) => {
+        sMap[sr.subSectionKey] = {
+          scriptCount:
+            sr.scriptCount !== null && sr.scriptCount !== undefined
+              ? String(sr.scriptCount)
+              : "",
+          remarks: sr.remarks || "",
+        };
+      });
+
     setRatingsMap(map);
     setTextValuesMap(tMap);
+    setSubResponsesMap(sMap);
     setNotApplicable(false);
     setRemarks(
       catSummary?.remarks !== undefined
@@ -453,6 +499,7 @@ const TeacherEvaluationPage = () => {
     setNotApplicable(false);
     setRatingsMap({});
     setTextValuesMap({});
+    setSubResponsesMap({});
     setRemarks("");
   };
 
@@ -481,20 +528,31 @@ const TeacherEvaluationPage = () => {
 
     activeModalCriteria.forEach((crit) => {
       requiredCount += 1;
-      const effType = getEffectiveInputType(selectedCategory, crit);
+      const isSub = Boolean(crit._sub);
+      const effType = isSub
+        ? crit.inputType || "scale"
+        : getEffectiveInputType(selectedCategory, crit);
       if (effType === "text") {
         const txt = String(textValuesMap[crit.key] || "").trim();
         if (txt) filledCount += 1;
         return;
       }
-      const effScale = getEffectiveScale(meta.ratingScale, selectedCategory, crit);
+      const effScale = isSub
+        ? getEffectiveScaleWithSub(
+            meta.ratingScale,
+            selectedCategory,
+            crit._sub,
+            crit
+          )
+        : getEffectiveScale(meta.ratingScale, selectedCategory, crit);
       const critMax =
         effScale.length > 0
           ? Math.max(...effScale.map((s) => Number(s.value) || 0), 1)
           : maxScaleVal;
       maxScore += critMax;
       const val = ratingsMap[crit.key];
-      if (val) {
+      const hasValue = val !== null && val !== undefined && val !== "";
+      if (hasValue) {
         totalScore += Number(val);
         if (effType === "scale_with_text") {
           const txt = String(textValuesMap[crit.key] || "").trim();
@@ -539,7 +597,9 @@ const TeacherEvaluationPage = () => {
     const ratingsPayload = isSkippingOptional
       ? []
       : activeModalCriteria.map((crit) => {
-          const effType = getEffectiveInputType(selectedCategory, crit);
+          const effType = crit._sub
+            ? crit.inputType || "scale"
+            : getEffectiveInputType(selectedCategory, crit);
           if (effType === "text") {
             return {
               criterionKey: crit.key,
@@ -559,6 +619,23 @@ const TeacherEvaluationPage = () => {
           };
         });
 
+    const subSectionResponsesPayload =
+      !isSkippingOptional && hasCategorySubSections(selectedCategory)
+        ? activeModalSubSections.map((sub) => {
+            const resp = subResponsesMap[sub.key] || {};
+            return {
+              subSectionKey: sub.key,
+              scriptCount:
+                sub.hasScriptCount &&
+                resp.scriptCount !== "" &&
+                resp.scriptCount !== undefined
+                  ? Number(resp.scriptCount)
+                  : null,
+              remarks: String(resp.remarks || "").trim(),
+            };
+          })
+        : [];
+
     setSaving(true);
     try {
       const res = await saveTeacherEvaluation({
@@ -568,6 +645,7 @@ const TeacherEvaluationPage = () => {
         categoryKey: selectedCategory.key,
         notApplicable: isSkippingOptional,
         ratings: ratingsPayload,
+        subSectionResponses: subSectionResponsesPayload,
         remarks,
       });
       if (res.data?.success) {
@@ -588,6 +666,15 @@ const TeacherEvaluationPage = () => {
       meta.categories.map((c) => ({
         ...c,
         criteria: (c.criteria || []).map((cr) => ({ ...cr })),
+        subSections: Array.isArray(c.subSections)
+          ? c.subSections.map((sub) => ({
+              ...sub,
+              ratingScale: Array.isArray(sub.ratingScale)
+                ? sub.ratingScale.map((s) => ({ ...s }))
+                : undefined,
+              criteria: (sub.criteria || []).map((cr) => ({ ...cr })),
+            }))
+          : undefined,
       }))
     );
     setShowSettingsModal(true);
@@ -1563,7 +1650,189 @@ const TeacherEvaluationPage = () => {
                 )}
 
               {!(selectedCategory.optional && notApplicable) &&
-                activeModalCriteria.length > 0 && (
+                activeModalCriteria.length > 0 &&
+                hasCategorySubSections(selectedCategory) && (
+                  <div className="space-y-6">
+                    {activeModalSubSections.map((sub) => {
+                      const subScale = getEffectiveScaleWithSub(
+                        meta.ratingScale,
+                        selectedCategory,
+                        sub,
+                        null
+                      );
+                      const matchedDuties = getDutiesForCriterion(
+                        sub,
+                        selectedTeacher.examDutySummary
+                      );
+                      const subResp = subResponsesMap[sub.key] || {
+                        scriptCount: "",
+                        remarks: "",
+                      };
+                      return (
+                        <div key={sub.key} className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-base font-bold text-slate-900">
+                              {sub.titleBn}
+                            </h3>
+                            {matchedDuties.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {matchedDuties.map((d, dIdx) => (
+                                  <span
+                                    key={dIdx}
+                                    style={{
+                                      backgroundColor:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "#eff6ff"
+                                          : "#faf5ff",
+                                      color:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "#1d4ed8"
+                                          : "#7e22ce",
+                                      border:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "1px solid #bfdbfe"
+                                          : "1px solid #e9d5ff",
+                                    }}
+                                    className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold"
+                                  >
+                                    {d.label}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {sub.hasScriptCount && (
+                            <div className="flex items-center gap-2.5 pt-0.5">
+                              <label className="text-sm font-semibold text-slate-800 whitespace-nowrap">
+                                {sub.scriptCountLabelBn || "খাতার সংখ্যাঃ"}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={subResp.scriptCount ?? ""}
+                                onChange={(e) =>
+                                  setSubResponsesMap((prev) => ({
+                                    ...prev,
+                                    [sub.key]: {
+                                      ...(prev[sub.key] || { remarks: "" }),
+                                      scriptCount: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="সংখ্যা লিখুন"
+                                style={{
+                                  border: "1.5px solid #334155",
+                                  minHeight: "36px",
+                                }}
+                                className="w-36 px-3 py-1 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
+                          )}
+
+                          <div className="overflow-x-auto">
+                            <table
+                              className="w-full border-collapse bg-white text-sm"
+                              style={{ border: "1.5px solid #334155" }}
+                            >
+                              <thead>
+                                <tr className="bg-slate-50">
+                                  <th
+                                    style={{ border: "1px solid #334155" }}
+                                    className="py-2 px-3 text-left font-bold text-slate-900"
+                                  >
+                                    মূল্যায়নের মানদণ্ড
+                                  </th>
+                                  {subScale.map((scale) => (
+                                    <th
+                                      key={scale.value}
+                                      style={{ border: "1px solid #334155" }}
+                                      className="py-2 px-3 text-center font-bold text-slate-900 w-20 sm:w-24 whitespace-nowrap"
+                                    >
+                                      {scale.label}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(sub.criteria || []).map((crit) => {
+                                  const currentVal = ratingsMap[crit.key];
+                                  return (
+                                    <tr key={crit.key} className="hover:bg-slate-50/70">
+                                      <td
+                                        style={{ border: "1px solid #334155" }}
+                                        className="py-2.5 px-3 text-slate-800 font-medium"
+                                      >
+                                        {crit.titleBn}
+                                      </td>
+                                      {subScale.map((scale) => {
+                                        const isChecked =
+                                          currentVal !== null &&
+                                          currentVal !== undefined &&
+                                          Number(currentVal) === Number(scale.value);
+                                        return (
+                                          <td
+                                            key={scale.value}
+                                            style={{ border: "1px solid #334155" }}
+                                            className="p-0 text-center"
+                                          >
+                                            <label className="flex items-center justify-center w-full h-full py-2.5 px-2 cursor-pointer">
+                                              <input
+                                                type="radio"
+                                                name={`subcrit_${sub.key}_${crit.key}`}
+                                                checked={isChecked}
+                                                onChange={() =>
+                                                  handleRatingChange(
+                                                    crit.key,
+                                                    scale.value
+                                                  )
+                                                }
+                                                className="w-5 h-5 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                              />
+                                            </label>
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {sub.hasRemarks && (
+                            <div className="pt-1.5 space-y-1">
+                              <label className="block text-sm font-semibold text-slate-800">
+                                {sub.remarksLabelBn ||
+                                  "এ ছাড়াও বিশেষ কোনো মন্তব্যঃ"}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={subResp.remarks || ""}
+                                onChange={(e) =>
+                                  setSubResponsesMap((prev) => ({
+                                    ...prev,
+                                    [sub.key]: {
+                                      ...(prev[sub.key] || { scriptCount: "" }),
+                                      remarks: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="বিশেষ কোনো মন্তব্য থাকলে লিখুন..."
+                                style={{ border: "1.5px solid #334155" }}
+                                className="w-full px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+              {!(selectedCategory.optional && notApplicable) &&
+                activeModalCriteria.length > 0 &&
+                !hasCategorySubSections(selectedCategory) && (
                   <div className="border border-gray-200 rounded-xl overflow-hidden">
                     <div className="bg-gray-100 px-4 py-3 border-b border-gray-200 flex items-center justify-between gap-2">
                       <h3 className="font-bold text-gray-800 text-sm md:text-base">
@@ -1910,7 +2179,189 @@ const TeacherEvaluationPage = () => {
 
               {/* Category-Specific Remarks */}
               {!(selectedCategory.optional && notApplicable) &&
-                activeModalCriteria.length > 0 && (
+                activeModalCriteria.length > 0 &&
+                hasCategorySubSections(selectedCategory) && (
+                  <div className="space-y-6">
+                    {activeModalSubSections.map((sub) => {
+                      const subScale = getEffectiveScaleWithSub(
+                        meta.ratingScale,
+                        selectedCategory,
+                        sub,
+                        null
+                      );
+                      const matchedDuties = getDutiesForCriterion(
+                        sub,
+                        selectedTeacher.examDutySummary
+                      );
+                      const subResp = subResponsesMap[sub.key] || {
+                        scriptCount: "",
+                        remarks: "",
+                      };
+                      return (
+                        <div key={sub.key} className="space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-base font-bold text-slate-900">
+                              {sub.titleBn}
+                            </h3>
+                            {matchedDuties.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {matchedDuties.map((d, dIdx) => (
+                                  <span
+                                    key={dIdx}
+                                    style={{
+                                      backgroundColor:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "#eff6ff"
+                                          : "#faf5ff",
+                                      color:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "#1d4ed8"
+                                          : "#7e22ce",
+                                      border:
+                                        sub.dynamicDutyFilter === "question"
+                                          ? "1px solid #bfdbfe"
+                                          : "1px solid #e9d5ff",
+                                    }}
+                                    className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold"
+                                  >
+                                    {d.label}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {sub.hasScriptCount && (
+                            <div className="flex items-center gap-2.5 pt-0.5">
+                              <label className="text-sm font-semibold text-slate-800 whitespace-nowrap">
+                                {sub.scriptCountLabelBn || "খাতার সংখ্যাঃ"}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={subResp.scriptCount ?? ""}
+                                onChange={(e) =>
+                                  setSubResponsesMap((prev) => ({
+                                    ...prev,
+                                    [sub.key]: {
+                                      ...(prev[sub.key] || { remarks: "" }),
+                                      scriptCount: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="সংখ্যা লিখুন"
+                                style={{
+                                  border: "1.5px solid #334155",
+                                  minHeight: "36px",
+                                }}
+                                className="w-36 px-3 py-1 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
+                          )}
+
+                          <div className="overflow-x-auto">
+                            <table
+                              className="w-full border-collapse bg-white text-sm"
+                              style={{ border: "1.5px solid #334155" }}
+                            >
+                              <thead>
+                                <tr className="bg-slate-50">
+                                  <th
+                                    style={{ border: "1px solid #334155" }}
+                                    className="py-2 px-3 text-left font-bold text-slate-900"
+                                  >
+                                    মূল্যায়নের মানদণ্ড
+                                  </th>
+                                  {subScale.map((scale) => (
+                                    <th
+                                      key={scale.value}
+                                      style={{ border: "1px solid #334155" }}
+                                      className="py-2 px-3 text-center font-bold text-slate-900 w-20 sm:w-24 whitespace-nowrap"
+                                    >
+                                      {scale.label}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(sub.criteria || []).map((crit) => {
+                                  const currentVal = ratingsMap[crit.key];
+                                  return (
+                                    <tr key={crit.key} className="hover:bg-slate-50/70">
+                                      <td
+                                        style={{ border: "1px solid #334155" }}
+                                        className="py-2.5 px-3 text-slate-800 font-medium"
+                                      >
+                                        {crit.titleBn}
+                                      </td>
+                                      {subScale.map((scale) => {
+                                        const isChecked =
+                                          currentVal !== null &&
+                                          currentVal !== undefined &&
+                                          Number(currentVal) === Number(scale.value);
+                                        return (
+                                          <td
+                                            key={scale.value}
+                                            style={{ border: "1px solid #334155" }}
+                                            className="p-0 text-center"
+                                          >
+                                            <label className="flex items-center justify-center w-full h-full py-2.5 px-2 cursor-pointer">
+                                              <input
+                                                type="radio"
+                                                name={`subcrit_${sub.key}_${crit.key}`}
+                                                checked={isChecked}
+                                                onChange={() =>
+                                                  handleRatingChange(
+                                                    crit.key,
+                                                    scale.value
+                                                  )
+                                                }
+                                                className="w-5 h-5 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                                              />
+                                            </label>
+                                          </td>
+                                        );
+                                      })}
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          {sub.hasRemarks && (
+                            <div className="pt-1.5 space-y-1">
+                              <label className="block text-sm font-semibold text-slate-800">
+                                {sub.remarksLabelBn ||
+                                  "এ ছাড়াও বিশেষ কোনো মন্তব্যঃ"}
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={subResp.remarks || ""}
+                                onChange={(e) =>
+                                  setSubResponsesMap((prev) => ({
+                                    ...prev,
+                                    [sub.key]: {
+                                      ...(prev[sub.key] || { scriptCount: "" }),
+                                      remarks: e.target.value,
+                                    },
+                                  }))
+                                }
+                                placeholder="বিশেষ কোনো মন্তব্য থাকলে লিখুন..."
+                                style={{ border: "1.5px solid #334155" }}
+                                className="w-full px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+              {!(selectedCategory.optional && notApplicable) &&
+                activeModalCriteria.length > 0 &&
+                !hasCategorySubSections(selectedCategory) && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
                       এই বিভাগের মন্তব্য / পরামর্শ (ঐচ্ছিক)
@@ -2711,6 +3162,320 @@ const TeacherEvaluationPage = () => {
                         </div>
                       )}
 
+                    {hasCategorySubSections(cat) && (
+                      <div className="space-y-3 pl-2 border-l-2 border-indigo-300">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-indigo-800">
+                            উপ-বিভাগসমূহ (Sub-Sections — যেমন: প্রশ্নপত্র প্রণয়ন, পরীক্ষণ-নিরীক্ষণ, পুনঃনিরীক্ষণ)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditCategories((prev) =>
+                                prev.map((c, i) =>
+                                  i === cIdx
+                                    ? {
+                                        ...c,
+                                        subSections: [
+                                          ...(c.subSections || []),
+                                          {
+                                            key: `sub_${Date.now()}`,
+                                            titleBn: "নতুন উপ-বিভাগ",
+                                            dynamicDutyFilter: "none",
+                                            hasScriptCount: false,
+                                            scriptCountLabelBn: "খাতার সংখ্যাঃ",
+                                            hasRemarks: false,
+                                            remarksLabelBn:
+                                              "এ ছাড়াও বিশেষ কোনো মন্তব্যঃ",
+                                            ratingScale: [
+                                              { value: 1, label: "হ্যাঁ" },
+                                              { value: 0, label: "না" },
+                                            ],
+                                            criteria: [
+                                              {
+                                                key: `scrit_${Date.now()}`,
+                                                titleBn: "নতুন মানদণ্ড",
+                                                inputType: "scale",
+                                              },
+                                            ],
+                                          },
+                                        ],
+                                      }
+                                    : c
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 text-[11px] px-2.5 py-1 bg-indigo-600 text-white rounded-md hover:bg-indigo-700"
+                          >
+                            <FaPlus size={9} /> উপ-বিভাগ যোগ করুন
+                          </button>
+                        </div>
+
+                        {cat.subSections.map((sub, sIdx) => (
+                          <div
+                            key={sub.key || sIdx}
+                            className="bg-white border border-slate-300 rounded-lg p-3 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-center gap-2">
+                              <input
+                                type="text"
+                                value={sub.titleBn}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditCategories((prev) =>
+                                    prev.map((c, i) =>
+                                      i === cIdx
+                                        ? {
+                                            ...c,
+                                            subSections: c.subSections.map(
+                                              (sb, idx) =>
+                                                idx === sIdx
+                                                  ? { ...sb, titleBn: val }
+                                                  : sb
+                                            ),
+                                          }
+                                        : c
+                                    )
+                                  );
+                                }}
+                                className="flex-1 min-w-[180px] border border-gray-300 rounded px-2.5 py-1 text-xs font-bold"
+                                style={{ minHeight: "32px" }}
+                                placeholder="উপ-বিভাগের নাম"
+                              />
+                              <select
+                                value={sub.dynamicDutyFilter || "none"}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setEditCategories((prev) =>
+                                    prev.map((c, i) =>
+                                      i === cIdx
+                                        ? {
+                                            ...c,
+                                            subSections: c.subSections.map(
+                                              (sb, idx) =>
+                                                idx === sIdx
+                                                  ? {
+                                                      ...sb,
+                                                      dynamicDutyFilter: val,
+                                                    }
+                                                  : sb
+                                            ),
+                                          }
+                                        : c
+                                    )
+                                  );
+                                }}
+                                className="border border-gray-300 rounded px-2 py-1 text-[11px] bg-white"
+                                style={{ minHeight: "32px" }}
+                              >
+                                <option value="none">সর্বদা প্রযোজ্য</option>
+                                <option value="question">
+                                  ডায়নামিক: প্রশ্নপত্র প্রণয়ন (Q-*)
+                                </option>
+                                <option value="examiner">
+                                  ডায়নামিক: পরীক্ষক দায়িত্ব (E-*)
+                                </option>
+                                <option value="scrutinizer">
+                                  ডায়নামিক: স্ক্রুটিনাইজার (S-*)
+                                </option>
+                              </select>
+                              <label className="inline-flex items-center gap-1 text-[11px] text-slate-700 bg-slate-50 px-2 py-1 rounded border border-slate-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(sub.hasScriptCount)}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setEditCategories((prev) =>
+                                      prev.map((c, i) =>
+                                        i === cIdx
+                                          ? {
+                                              ...c,
+                                              subSections: c.subSections.map(
+                                                (sb, idx) =>
+                                                  idx === sIdx
+                                                    ? {
+                                                        ...sb,
+                                                        hasScriptCount: checked,
+                                                      }
+                                                    : sb
+                                              ),
+                                            }
+                                          : c
+                                      )
+                                    );
+                                  }}
+                                />
+                                খাতার সংখ্যা বক্স
+                              </label>
+                              <label className="inline-flex items-center gap-1 text-[11px] text-slate-700 bg-slate-50 px-2 py-1 rounded border border-slate-200 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(sub.hasRemarks)}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    setEditCategories((prev) =>
+                                      prev.map((c, i) =>
+                                        i === cIdx
+                                          ? {
+                                              ...c,
+                                              subSections: c.subSections.map(
+                                                (sb, idx) =>
+                                                  idx === sIdx
+                                                    ? {
+                                                        ...sb,
+                                                        hasRemarks: checked,
+                                                      }
+                                                    : sb
+                                              ),
+                                            }
+                                          : c
+                                      )
+                                    );
+                                  }}
+                                />
+                                বিশেষ মন্তব্য বক্স
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditCategories((prev) =>
+                                    prev.map((c, i) =>
+                                      i === cIdx
+                                        ? {
+                                            ...c,
+                                            subSections: c.subSections.filter(
+                                              (_, idx) => idx !== sIdx
+                                            ),
+                                          }
+                                        : c
+                                    )
+                                  )
+                                }
+                                className="text-red-500 hover:text-red-700 p-1"
+                              >
+                                <FaTrash size={11} />
+                              </button>
+                            </div>
+
+                            <div className="space-y-1.5 pl-2 border-l border-slate-300">
+                              {(sub.criteria || []).map((crit, kIdx) => (
+                                <div
+                                  key={crit.key || kIdx}
+                                  className="flex items-center gap-2"
+                                >
+                                  <input
+                                    type="text"
+                                    value={crit.titleBn}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditCategories((prev) =>
+                                        prev.map((c, i) =>
+                                          i === cIdx
+                                            ? {
+                                                ...c,
+                                                subSections: c.subSections.map(
+                                                  (sb, idx) =>
+                                                    idx === sIdx
+                                                      ? {
+                                                          ...sb,
+                                                          criteria:
+                                                            sb.criteria.map(
+                                                              (cr, j) =>
+                                                                j === kIdx
+                                                                  ? {
+                                                                      ...cr,
+                                                                      titleBn:
+                                                                        val,
+                                                                    }
+                                                                  : cr
+                                                            ),
+                                                        }
+                                                      : sb
+                                                ),
+                                              }
+                                            : c
+                                        )
+                                      );
+                                    }}
+                                    className="flex-1 border border-gray-300 rounded px-2.5 py-1 text-xs"
+                                    style={{ minHeight: "30px" }}
+                                    placeholder="মূল্যায়নের মানদণ্ড লিখুন..."
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditCategories((prev) =>
+                                        prev.map((c, i) =>
+                                          i === cIdx
+                                            ? {
+                                                ...c,
+                                                subSections: c.subSections.map(
+                                                  (sb, idx) =>
+                                                    idx === sIdx
+                                                      ? {
+                                                          ...sb,
+                                                          criteria:
+                                                            sb.criteria.filter(
+                                                              (_, j) =>
+                                                                j !== kIdx
+                                                            ),
+                                                        }
+                                                      : sb
+                                                ),
+                                              }
+                                            : c
+                                        )
+                                      )
+                                    }
+                                    className="text-red-500 hover:text-red-700 p-1"
+                                  >
+                                    <FaTrash size={11} />
+                                  </button>
+                                </div>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditCategories((prev) =>
+                                    prev.map((c, i) =>
+                                      i === cIdx
+                                        ? {
+                                            ...c,
+                                            subSections: c.subSections.map(
+                                              (sb, idx) =>
+                                                idx === sIdx
+                                                  ? {
+                                                      ...sb,
+                                                      criteria: [
+                                                        ...(sb.criteria || []),
+                                                        {
+                                                          key: `scrit_${Date.now()}_${
+                                                            (sb.criteria || [])
+                                                              .length
+                                                          }`,
+                                                          titleBn: "",
+                                                          inputType: "scale",
+                                                        },
+                                                      ],
+                                                    }
+                                                  : sb
+                                            ),
+                                          }
+                                        : c
+                                    )
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold pt-0.5"
+                              >
+                                <FaPlus size={9} /> মানদণ্ড সারি যোগ করুন
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {!hasCategorySubSections(cat) && (
                     <div className="space-y-2.5 pl-2 border-l-2 border-indigo-200">
                       {(cat.criteria || []).map((crit, kIdx) => {
                         const effInputType = getEffectiveInputType(cat, crit);
@@ -3148,6 +3913,7 @@ const TeacherEvaluationPage = () => {
                         )}
                       </div>
                     </div>
+                    )}
                   </div>
                   );
                 })}
