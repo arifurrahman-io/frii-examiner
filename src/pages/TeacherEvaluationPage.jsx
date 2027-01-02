@@ -107,12 +107,47 @@ const isCriterionApplicableForTeacher = (crit, examDutySummary) => {
 const hasCategorySubSections = (cat) =>
   Boolean(cat && Array.isArray(cat.subSections) && cat.subSections.length > 0);
 
-const getApplicableSubSectionsForTeacher = (category, teacher) => {
+const getApplicableSubSectionInstancesForTeacher = (category, teacher) => {
   if (!hasCategorySubSections(category)) return [];
-  return category.subSections.filter((sub) =>
-    isCriterionApplicableForTeacher(sub, teacher?.examDutySummary)
-  );
+  const examDutySummary = teacher?.examDutySummary;
+  const instances = [];
+  for (const sub of category.subSections) {
+    const filter = sub?.dynamicDutyFilter || "none";
+    if (filter === "none") {
+      instances.push({
+        sub,
+        assignmentId: "",
+        dutyLabel: "",
+        duty: null,
+        instanceKey: sub.key,
+      });
+      continue;
+    }
+    if (!examDutySummary) continue;
+    const duties =
+      filter === "question"
+        ? examDutySummary.questionDuties || []
+        : filter === "examiner"
+        ? examDutySummary.examinerDuties || []
+        : filter === "scrutinizer"
+        ? examDutySummary.scrutinizerDuties || []
+        : [];
+    duties.forEach((d, dIdx) => {
+      const aid = String(d.assignmentId || `${d.type}_${dIdx}`);
+      instances.push({
+        sub,
+        assignmentId: String(d.assignmentId || ""),
+        dutyLabel: d.label || "",
+        duty: d,
+        instanceKey: `${sub.key}__${aid}`,
+      });
+    });
+  }
+  return instances;
 };
+
+const getSubCritMapKey = (instanceKey, critKey) =>
+  `${instanceKey}__${critKey}`;
 
 const getEffectiveScaleWithSub = (globalScale, category, subSection, criterion) => {
   if (criterion && Array.isArray(criterion.ratingScale) && criterion.ratingScale.length > 0) {
@@ -127,8 +162,16 @@ const getEffectiveScaleWithSub = (globalScale, category, subSection, criterion) 
 const getApplicableCriteriaForTeacher = (category, teacher) => {
   if (!category) return [];
   if (hasCategorySubSections(category)) {
-    return getApplicableSubSectionsForTeacher(category, teacher).flatMap((sub) =>
-      (sub.criteria || []).map((cr) => ({ ...cr, _sub: sub }))
+    return getApplicableSubSectionInstancesForTeacher(category, teacher).flatMap(
+      (inst) =>
+        (inst.sub.criteria || []).map((cr) => ({
+          ...cr,
+          _sub: inst.sub,
+          _assignmentId: inst.assignmentId,
+          _dutyLabel: inst.dutyLabel,
+          _instanceKey: inst.instanceKey,
+          _mapKey: getSubCritMapKey(inst.instanceKey, cr.key),
+        }))
     );
   }
   if (!Array.isArray(category.criteria)) return [];
@@ -436,9 +479,12 @@ const TeacherEvaluationPage = () => {
     [meta.categories, selectedCategoryKey]
   );
 
-  const activeModalSubSections = useMemo(() => {
+  const activeModalSubInstances = useMemo(() => {
     if (!selectedCategory || !selectedTeacher) return [];
-    return getApplicableSubSectionsForTeacher(selectedCategory, selectedTeacher);
+    return getApplicableSubSectionInstancesForTeacher(
+      selectedCategory,
+      selectedTeacher
+    );
   }, [selectedCategory, selectedTeacher]);
 
   const activeModalCriteria = useMemo(() => {
@@ -464,12 +510,32 @@ const TeacherEvaluationPage = () => {
 
     const map = {};
     const tMap = {};
+    const hasSubSecs = hasCategorySubSections(cat);
+    const subInstances = hasSubSecs
+      ? getApplicableSubSectionInstancesForTeacher(cat, teacher)
+      : [];
+
     catRatings.forEach((r) => {
+      let targetKey = r.criterionKey;
+      if (hasSubSecs) {
+        const matchedInst =
+          subInstances.find(
+            (inst) =>
+              inst.sub.key === r.subSectionKey &&
+              inst.assignmentId === String(r.assignmentId || "")
+          ) ||
+          (!r.assignmentId
+            ? subInstances.find((inst) => inst.sub.key === r.subSectionKey)
+            : null);
+        if (matchedInst) {
+          targetKey = getSubCritMapKey(matchedInst.instanceKey, r.criterionKey);
+        }
+      }
       if (r.rating !== null && r.rating !== undefined && r.rating !== "") {
-        map[r.criterionKey] = Number(r.rating);
+        map[targetKey] = Number(r.rating);
       }
       if (r.textValue) {
-        tMap[r.criterionKey] = r.textValue;
+        tMap[targetKey] = r.textValue;
       }
     });
 
@@ -477,7 +543,17 @@ const TeacherEvaluationPage = () => {
     (ev?.subSectionResponses || [])
       .filter((sr) => sr.categoryKey === categoryKey)
       .forEach((sr) => {
-        sMap[sr.subSectionKey] = {
+        const matchedInst =
+          subInstances.find(
+            (inst) =>
+              inst.sub.key === sr.subSectionKey &&
+              inst.assignmentId === String(sr.assignmentId || "")
+          ) ||
+          (!sr.assignmentId
+            ? subInstances.find((inst) => inst.sub.key === sr.subSectionKey)
+            : null);
+        const key = matchedInst ? matchedInst.instanceKey : sr.subSectionKey;
+        sMap[key] = {
           scriptCount:
             sr.scriptCount !== null && sr.scriptCount !== undefined
               ? String(sr.scriptCount)
@@ -535,11 +611,12 @@ const TeacherEvaluationPage = () => {
     activeModalCriteria.forEach((crit) => {
       requiredCount += 1;
       const isSub = Boolean(crit._sub);
+      const mapKey = isSub ? crit._mapKey : crit.key;
       const effType = isSub
         ? crit.inputType || "scale"
         : getEffectiveInputType(selectedCategory, crit);
       if (effType === "text") {
-        const txt = String(textValuesMap[crit.key] || "").trim();
+        const txt = String(textValuesMap[mapKey] || "").trim();
         if (txt) filledCount += 1;
         return;
       }
@@ -556,12 +633,12 @@ const TeacherEvaluationPage = () => {
           ? Math.max(...effScale.map((s) => Number(s.value) || 0), 1)
           : maxScaleVal;
       maxScore += critMax;
-      const val = ratingsMap[crit.key];
+      const val = ratingsMap[mapKey];
       const hasValue = val !== null && val !== undefined && val !== "";
       if (hasValue) {
         totalScore += Number(val);
         if (effType === "scale_with_text") {
-          const txt = String(textValuesMap[crit.key] || "").trim();
+          const txt = String(textValuesMap[mapKey] || "").trim();
           if (txt) filledCount += 1;
         } else {
           filledCount += 1;
@@ -603,36 +680,48 @@ const TeacherEvaluationPage = () => {
     const ratingsPayload = isSkippingOptional
       ? []
       : activeModalCriteria.map((crit) => {
-          const effType = crit._sub
+          const isSub = Boolean(crit._sub);
+          const mapKey = isSub ? crit._mapKey : crit.key;
+          const baseMeta = isSub
+            ? {
+                criterionKey: crit.key,
+                subSectionKey: crit._sub.key,
+                assignmentId: crit._assignmentId || "",
+                dutyLabel: crit._dutyLabel || "",
+              }
+            : { criterionKey: crit.key };
+          const effType = isSub
             ? crit.inputType || "scale"
             : getEffectiveInputType(selectedCategory, crit);
           if (effType === "text") {
             return {
-              criterionKey: crit.key,
-              textValue: String(textValuesMap[crit.key] || "").trim(),
+              ...baseMeta,
+              textValue: String(textValuesMap[mapKey] || "").trim(),
             };
           }
           if (effType === "scale_with_text") {
             return {
-              criterionKey: crit.key,
-              rating: ratingsMap[crit.key],
-              textValue: String(textValuesMap[crit.key] || "").trim(),
+              ...baseMeta,
+              rating: ratingsMap[mapKey],
+              textValue: String(textValuesMap[mapKey] || "").trim(),
             };
           }
           return {
-            criterionKey: crit.key,
-            rating: ratingsMap[crit.key],
+            ...baseMeta,
+            rating: ratingsMap[mapKey],
           };
         });
 
     const subSectionResponsesPayload =
       !isSkippingOptional && hasCategorySubSections(selectedCategory)
-        ? activeModalSubSections.map((sub) => {
-            const resp = subResponsesMap[sub.key] || {};
+        ? activeModalSubInstances.map((inst) => {
+            const resp = subResponsesMap[inst.instanceKey] || {};
             return {
-              subSectionKey: sub.key,
+              subSectionKey: inst.sub.key,
+              assignmentId: inst.assignmentId || "",
+              dutyLabel: inst.dutyLabel || "",
               scriptCount:
-                sub.hasScriptCount &&
+                inst.sub.hasScriptCount &&
                 resp.scriptCount !== "" &&
                 resp.scriptCount !== undefined
                   ? Number(resp.scriptCount)
@@ -1462,10 +1551,11 @@ const TeacherEvaluationPage = () => {
                             ? "1px solid #86efac"
                             : "1px solid #cbd5e1",
                       }}
-                      className="self-start sm:self-auto px-2.5 py-0.5 rounded-full text-[11px] font-bold"
+                      className="self-start sm:self-auto px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap"
                     >
-                      প্রযোজ্য মূল্যায়ন বিষয়: {activeModalCriteria.length} /{" "}
-                      {selectedCategory.criteria.length} টি
+                      {hasCategorySubSections(selectedCategory)
+                        ? `মোট মূল্যায়ন ফর্ম: ${activeModalSubInstances.length} টি (${activeModalCriteria.length} টি মানদণ্ড)`
+                        : `প্রযোজ্য মূল্যায়ন বিষয়: ${activeModalCriteria.length} / ${selectedCategory.criteria.length} টি`}
                     </span>
                   </div>
 
@@ -1505,7 +1595,7 @@ const TeacherEvaluationPage = () => {
                               ? "#ffffff"
                               : "#64748b",
                           }}
-                          className="px-2 py-0.5 rounded-full text-[10px]"
+                          className="px-2.5 py-0.5 rounded-full text-[10px] whitespace-nowrap shrink-0"
                         >
                           {selectedTeacher.examDutySummary?.hasQuestionDuty
                             ? `${selectedTeacher.examDutySummary.questionDuties.length} টি সক্রিয়`
@@ -1572,7 +1662,7 @@ const TeacherEvaluationPage = () => {
                               ? "#ffffff"
                               : "#64748b",
                           }}
-                          className="px-2 py-0.5 rounded-full text-[10px]"
+                          className="px-2.5 py-0.5 rounded-full text-[10px] whitespace-nowrap shrink-0"
                         >
                           {selectedTeacher.examDutySummary?.hasExaminerDuty
                             ? `${selectedTeacher.examDutySummary.examinerDuties.length} টি সক্রিয়`
@@ -1645,53 +1735,62 @@ const TeacherEvaluationPage = () => {
               {!(selectedCategory.optional && notApplicable) &&
                 activeModalCriteria.length > 0 &&
                 hasCategorySubSections(selectedCategory) && (
-                  <div className="space-y-6">
-                    {activeModalSubSections.map((sub) => {
+                  <div className="space-y-5">
+                    {activeModalSubInstances.map((inst, instIdx) => {
+                      const sub = inst.sub;
                       const subScale = getEffectiveScaleWithSub(
                         meta.ratingScale,
                         selectedCategory,
                         sub,
                         null
                       );
-                      const matchedDuties = getDutiesForCriterion(
-                        sub,
-                        selectedTeacher.examDutySummary
-                      );
-                      const subResp = subResponsesMap[sub.key] || {
+                      const subResp = subResponsesMap[inst.instanceKey] || {
                         scriptCount: "",
                         remarks: "",
                       };
+                      const isQuestion = sub.dynamicDutyFilter === "question";
                       return (
-                        <div key={sub.key} className="space-y-2.5">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="text-base font-bold text-slate-900">
-                              {sub.titleBn}
-                            </h3>
-                            {matchedDuties.length > 0 && (
-                              <div className="flex flex-wrap gap-1">
-                                {matchedDuties.map((d, dIdx) => (
-                                  <span
-                                    key={dIdx}
-                                    style={{
-                                      backgroundColor:
-                                        sub.dynamicDutyFilter === "question"
-                                          ? "#eff6ff"
-                                          : "#faf5ff",
-                                      color:
-                                        sub.dynamicDutyFilter === "question"
-                                          ? "#1d4ed8"
-                                          : "#7e22ce",
-                                      border:
-                                        sub.dynamicDutyFilter === "question"
-                                          ? "1px solid #bfdbfe"
-                                          : "1px solid #e9d5ff",
-                                    }}
-                                    className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold"
-                                  >
-                                    {d.label}
-                                  </span>
-                                ))}
-                              </div>
+                        <div
+                          key={inst.instanceKey}
+                          style={{
+                            border: isQuestion
+                              ? "1px solid #bfdbfe"
+                              : "1px solid #cbd5e1",
+                            backgroundColor: "#ffffff",
+                          }}
+                          className="rounded-xl p-3.5 sm:p-4 space-y-3 shadow-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                                {sub.titleBn}
+                              </h3>
+                              {activeModalSubInstances.filter(
+                                (x) => x.sub.key === sub.key
+                              ).length > 1 && (
+                                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                                  #
+                                  {activeModalSubInstances
+                                    .slice(0, instIdx + 1)
+                                    .filter((x) => x.sub.key === sub.key).length}
+                                </span>
+                              )}
+                            </div>
+                            {inst.dutyLabel && (
+                              <span
+                                style={{
+                                  backgroundColor: isQuestion
+                                    ? "#eff6ff"
+                                    : "#faf5ff",
+                                  color: isQuestion ? "#1d4ed8" : "#7e22ce",
+                                  border: isQuestion
+                                    ? "1px solid #bfdbfe"
+                                    : "1px solid #e9d5ff",
+                                }}
+                                className="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold"
+                              >
+                                {inst.dutyLabel}
+                              </span>
                             )}
                           </div>
 
@@ -1707,8 +1806,10 @@ const TeacherEvaluationPage = () => {
                                 onChange={(e) =>
                                   setSubResponsesMap((prev) => ({
                                     ...prev,
-                                    [sub.key]: {
-                                      ...(prev[sub.key] || { remarks: "" }),
+                                    [inst.instanceKey]: {
+                                      ...(prev[inst.instanceKey] || {
+                                        remarks: "",
+                                      }),
                                       scriptCount: e.target.value,
                                     },
                                   }))
@@ -1749,9 +1850,13 @@ const TeacherEvaluationPage = () => {
                               </thead>
                               <tbody>
                                 {(sub.criteria || []).map((crit) => {
-                                  const currentVal = ratingsMap[crit.key];
+                                  const mapKey = getSubCritMapKey(
+                                    inst.instanceKey,
+                                    crit.key
+                                  );
+                                  const currentVal = ratingsMap[mapKey];
                                   return (
-                                    <tr key={crit.key} className="hover:bg-slate-50/70">
+                                    <tr key={mapKey} className="hover:bg-slate-50/70">
                                       <td
                                         style={{ border: "1px solid #334155" }}
                                         className="py-2.5 px-3 text-slate-800 font-medium"
@@ -1762,21 +1867,24 @@ const TeacherEvaluationPage = () => {
                                         const isChecked =
                                           currentVal !== null &&
                                           currentVal !== undefined &&
-                                          Number(currentVal) === Number(scale.value);
+                                          Number(currentVal) ===
+                                            Number(scale.value);
                                         return (
                                           <td
                                             key={scale.value}
-                                            style={{ border: "1px solid #334155" }}
+                                            style={{
+                                              border: "1px solid #334155",
+                                            }}
                                             className="p-0 text-center"
                                           >
                                             <label className="flex items-center justify-center w-full h-full py-2.5 px-2 cursor-pointer">
                                               <input
                                                 type="radio"
-                                                name={`subcrit_${sub.key}_${crit.key}`}
+                                                name={`subcrit_${mapKey}`}
                                                 checked={isChecked}
                                                 onChange={() =>
                                                   handleRatingChange(
-                                                    crit.key,
+                                                    mapKey,
                                                     scale.value
                                                   )
                                                 }
@@ -1805,8 +1913,10 @@ const TeacherEvaluationPage = () => {
                                 onChange={(e) =>
                                   setSubResponsesMap((prev) => ({
                                     ...prev,
-                                    [sub.key]: {
-                                      ...(prev[sub.key] || { scriptCount: "" }),
+                                    [inst.instanceKey]: {
+                                      ...(prev[inst.instanceKey] || {
+                                        scriptCount: "",
+                                      }),
                                       remarks: e.target.value,
                                     },
                                   }))
