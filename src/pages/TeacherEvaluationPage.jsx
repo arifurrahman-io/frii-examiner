@@ -30,32 +30,24 @@ const YEAR_OPTIONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 const TERM_OPTIONS = [
   {
     value: "Half-Yearly",
-    label: "অর্ধবার্ষিক / প্রাক-নির্বাচনী (Half-Yearly / Pre-Test)",
-    shortBn: "অর্ধবার্ষিক / প্রাক-নির্বাচনী",
-    dutyContextLabel: "অর্ধবার্ষিক / প্রাক-নির্বাচনী: HY / Pre-Test",
+    label: "অর্ধ-বার্ষিক ও প্রাক-নির্বাচনি",
+    shortBn: "অর্ধ-বার্ষিক ও প্রাক-নির্বাচনি",
+    dutyContextLabel: "অর্ধ-বার্ষিক ও প্রাক-নির্বাচনি (HY / Pre-Test)",
     qCodes: "Q-HY / Q-Pre-Test",
     eCodes: "E-HY / E-Pre-Test",
   },
   {
-    value: "Test",
-    label: "নির্বাচনী (Test)",
-    shortBn: "নির্বাচনী (Test)",
-    dutyContextLabel: "নির্বাচনী: Test",
-    qCodes: "Q-Test",
-    eCodes: "E-Test",
-  },
-  {
     value: "Annual",
-    label: "বার্ষিক (Annual)",
-    shortBn: "বার্ষিক (Annual)",
-    dutyContextLabel: "বার্ষিক: Annual",
-    qCodes: "Q-Annual",
-    eCodes: "E-Annual",
+    label: "বার্ষিক ও নির্বাচনি",
+    shortBn: "বার্ষিক ও নির্বাচনি",
+    dutyContextLabel: "বার্ষিক ও নির্বাচনি (Annual / Test)",
+    qCodes: "Q-Annual / Q-Test",
+    eCodes: "E-Annual / E-Test",
   },
 ];
 
 const getTermMeta = (termValue) =>
-  TERM_OPTIONS.find((t) => t.value === termValue) || TERM_OPTIONS[2];
+  TERM_OPTIONS.find((t) => t.value === termValue) || TERM_OPTIONS[1];
 
 const SHORT_CATEGORY_LABELS = {
   subject_teacher: "১. বিষয় শিক্ষক",
@@ -790,99 +782,133 @@ const TeacherEvaluationPage = () => {
       </div>
 
       {/* Filters */}
-      <div className="print:hidden bg-white p-4 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">
-            বছর {!isAdmin && <span className="text-[10px] text-gray-400">(নির্ধারিত)</span>}
-          </label>
-          {isAdmin ? (
-            <select
-              value={year}
-              onChange={(e) => setYear(Number(e.target.value))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            >
-              {[...new Set([...YEAR_OPTIONS, year, meta.activeYear])]
-                .filter(Boolean)
-                .sort((a, b) => a - b)
-                .map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-            </select>
-          ) : (
-            <div className="w-full border border-gray-200 bg-gray-100 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 min-h-[42px] flex items-center">
-              {meta.activeYear}
+      <div className="print:hidden bg-white p-4 sm:p-5 rounded-xl shadow-sm border border-gray-200/80 space-y-3.5">
+        {!isAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-gray-100">
+            <span className="text-xs font-semibold text-gray-500">
+              সক্রিয় মূল্যায়ন সেশন
+            </span>
+            <div className="inline-flex flex-wrap items-center gap-2">
+              <span
+                style={{
+                  backgroundColor: "#eff6ff",
+                  border: "1px solid #bfdbfe",
+                  color: "#1e40af",
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold"
+              >
+                বছর: {meta.activeYear}
+              </span>
+              <span
+                style={{
+                  backgroundColor: "#f0fdf4",
+                  border: "1px solid #86efac",
+                  color: "#166534",
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold"
+              >
+                টার্ম: {getTermMeta(meta.activeTerm).label}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div
+          className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${
+            isAdmin
+              ? "lg:grid-cols-[115px_1.5fr_1fr_0.9fr_1.15fr]"
+              : "lg:grid-cols-3"
+          }`}
+        >
+          {isAdmin && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                বছর
+              </label>
+              <select
+                value={year}
+                onChange={(e) => setYear(Number(e.target.value))}
+                className="w-full h-[44px] border border-gray-300 rounded-lg px-3 text-sm font-medium text-gray-800 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              >
+                {[...new Set([...YEAR_OPTIONS, year, meta.activeYear])]
+                  .filter(Boolean)
+                  .sort((a, b) => a - b)
+                  .map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+              </select>
             </div>
           )}
-        </div>
 
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">
-            টার্ম {!isAdmin && <span className="text-[10px] text-gray-400">(নির্ধারিত)</span>}
-          </label>
-          {isAdmin ? (
+          {isAdmin && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+                টার্ম
+              </label>
+              <select
+                value={term}
+                onChange={(e) => setTerm(e.target.value)}
+                className="w-full h-[44px] border border-gray-300 rounded-lg px-3 text-sm font-medium text-gray-800 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              >
+                {TERM_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              শিফট / ক্যাম্পাস
+            </label>
             <select
-              value={term}
-              onChange={(e) => setTerm(e.target.value)}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              value={campusId}
+              onChange={(e) => setCampusId(e.target.value)}
+              disabled={user?.role === "incharge"}
+              className="w-full h-[44px] border border-gray-300 rounded-lg px-3 text-sm font-medium text-gray-800 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-600"
             >
-              {TERM_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {user?.role !== "incharge" && <option value="all">সকল শিফট</option>}
+              {branches.map((b) => (
+                <option key={b._id} value={b._id}>
+                  {b.name}
                 </option>
               ))}
             </select>
-          ) : (
-            <div className="w-full border border-gray-200 bg-gray-100 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 min-h-[42px] flex items-center truncate">
-              {getTermMeta(meta.activeTerm).label}
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              অবস্থা
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full h-[44px] border border-gray-300 rounded-lg px-3 text-sm font-medium text-gray-800 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+            >
+              <option value="all">সকল</option>
+              <option value="evaluated">মূল্যায়ন সম্পন্ন</option>
+              <option value="pending">মূল্যায়ন বাকি</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-gray-600 mb-1.5">
+              অনুসন্ধান
+            </label>
+            <div className="relative">
+              <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="নাম বা আইডি..."
+                className="w-full h-[44px] border border-gray-300 rounded-lg pl-9 pr-3 text-sm font-medium text-gray-800 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+              />
             </div>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">
-            শিফট / ক্যাম্পাস
-          </label>
-          <select
-            value={campusId}
-            onChange={(e) => setCampusId(e.target.value)}
-            disabled={user?.role === "incharge"}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:bg-gray-100"
-          >
-            {user?.role !== "incharge" && <option value="all">সকল শিফট</option>}
-            {branches.map((b) => (
-              <option key={b._id} value={b._id}>
-                {b.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">অবস্থা</label>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-          >
-            <option value="all">সকল</option>
-            <option value="evaluated">মূল্যায়ন সম্পন্ন</option>
-            <option value="pending">মূল্যায়ন বাকি</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">অনুসন্ধান</label>
-          <div className="relative">
-            <FaSearch className="absolute left-3 top-3 text-gray-400 text-sm" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="নাম বা আইডি..."
-              className="w-full border border-gray-300 rounded-lg pl-9 pr-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            />
           </div>
         </div>
       </div>
