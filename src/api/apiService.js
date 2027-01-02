@@ -6,7 +6,7 @@ const getApiBaseUrl = () => {
   }
 
   if (window.location.protocol === "capacitor:") {
-    return "https://exam.smarteducationbd.com/api";
+    return "https://teachersapi.frii.edu.bd/api";
   }
 
   return "/api";
