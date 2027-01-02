@@ -224,7 +224,12 @@ const getTeacherCategoryStats = (evaluation, cat, maxScaleVal) => {
 
 const TeacherEvaluationPage = () => {
   const { user } = useAuth();
-  const [meta, setMeta] = useState({ ratingScale: [], categories: [] });
+  const [meta, setMeta] = useState({
+    activeYear: CURRENT_YEAR,
+    activeTerm: "Annual",
+    ratingScale: [],
+    categories: [],
+  });
   const [branches, setBranches] = useState([]);
   const [year, setYear] = useState(CURRENT_YEAR);
   const [term, setTerm] = useState("Annual");
@@ -247,10 +252,13 @@ const TeacherEvaluationPage = () => {
 
   // Settings Modal state (Super Admin)
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [editActiveYear, setEditActiveYear] = useState(CURRENT_YEAR);
+  const [editActiveTerm, setEditActiveTerm] = useState("Annual");
   const [editScale, setEditScale] = useState([]);
   const [editCategories, setEditCategories] = useState([]);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const isAdmin = user?.role === "admin";
   const isSchoolWide = ["admin", "head_teacher"].includes(user?.role);
 
   useEffect(() => {
@@ -261,10 +269,16 @@ const TeacherEvaluationPage = () => {
           getBranches(),
         ]);
         if (metaRes.data?.success) {
+          const serverYear = Number(metaRes.data.activeYear) || CURRENT_YEAR;
+          const serverTerm = metaRes.data.activeTerm || "Annual";
           setMeta({
+            activeYear: serverYear,
+            activeTerm: serverTerm,
             ratingScale: metaRes.data.ratingScale || [],
             categories: metaRes.data.categories || [],
           });
+          setYear(serverYear);
+          setTerm(serverTerm);
         }
         const allBranches = branchRes.data?.data || branchRes.data || [];
         if (Array.isArray(allBranches)) {
@@ -661,6 +675,8 @@ const TeacherEvaluationPage = () => {
   };
 
   const openSettingsModal = () => {
+    setEditActiveYear(Number(meta.activeYear) || year);
+    setEditActiveTerm(meta.activeTerm || term);
     setEditScale(meta.ratingScale.map((s) => ({ ...s })));
     setEditCategories(
       meta.categories.map((c) => ({
@@ -684,22 +700,30 @@ const TeacherEvaluationPage = () => {
     setSavingSettings(true);
     try {
       const res = await updateTeacherEvaluationSettings({
+        activeYear: Number(editActiveYear) || CURRENT_YEAR,
+        activeTerm: editActiveTerm,
         ratingScale: editScale,
         categories: editCategories,
       });
       if (res.data?.success) {
         const nextCats = res.data.categories || [];
+        const nextActiveYear = Number(res.data.activeYear) || Number(editActiveYear) || CURRENT_YEAR;
+        const nextActiveTerm = res.data.activeTerm || editActiveTerm;
         setMeta({
+          activeYear: nextActiveYear,
+          activeTerm: nextActiveTerm,
           ratingScale: res.data.ratingScale || [],
           categories: nextCats,
         });
+        setYear(nextActiveYear);
+        setTerm(nextActiveTerm);
         if (
           activeCategoryTab !== "all" &&
           !nextCats.some((c) => c.key === activeCategoryTab && c.isEnabled !== false)
         ) {
           setActiveCategoryTab("all");
         }
-        toast.success("মূল্যায়ন বিষয় ও মানদণ্ড সফলভাবে সংরক্ষণ করা হয়েছে");
+        toast.success("মূল্যায়ন বছর, টার্ম ও মানদণ্ড সফলভাবে সংরক্ষণ করা হয়েছে");
         setShowSettingsModal(false);
       }
     } catch (err) {
@@ -768,33 +792,52 @@ const TeacherEvaluationPage = () => {
       {/* Filters */}
       <div className="print:hidden bg-white p-4 rounded-xl shadow-sm border border-gray-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">বছর</label>
-          <select
-            value={year}
-            onChange={(e) => setYear(Number(e.target.value))}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-          >
-            {YEAR_OPTIONS.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
+          <label className="block text-xs font-medium text-gray-600 mb-1">
+            বছর {!isAdmin && <span className="text-[10px] text-gray-400">(নির্ধারিত)</span>}
+          </label>
+          {isAdmin ? (
+            <select
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+            >
+              {[...new Set([...YEAR_OPTIONS, year, meta.activeYear])]
+                .filter(Boolean)
+                .sort((a, b) => a - b)
+                .map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+            </select>
+          ) : (
+            <div className="w-full border border-gray-200 bg-gray-100 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 min-h-[42px] flex items-center">
+              {meta.activeYear}
+            </div>
+          )}
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-gray-600 mb-1">টার্ম</label>
-          <select
-            value={term}
-            onChange={(e) => setTerm(e.target.value)}
-            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-          >
-            {TERM_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+          <label className="block text-xs font-medium text-gray-600 mb-1">
+            টার্ম {!isAdmin && <span className="text-[10px] text-gray-400">(নির্ধারিত)</span>}
+          </label>
+          {isAdmin ? (
+            <select
+              value={term}
+              onChange={(e) => setTerm(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+            >
+              {TERM_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="w-full border border-gray-200 bg-gray-100 rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 min-h-[42px] flex items-center truncate">
+              {getTermMeta(meta.activeTerm).label}
+            </div>
+          )}
         </div>
 
         <div>
@@ -2537,6 +2580,55 @@ const TeacherEvaluationPage = () => {
             </div>
 
             <div className="p-4 md:p-6 overflow-y-auto space-y-6 flex-1">
+              {/* Active Year & Term Control (Admin Only) */}
+              <div
+                style={{
+                  backgroundColor: "#eff6ff",
+                  border: "1px solid #bfdbfe",
+                }}
+                className="rounded-xl p-4 space-y-3"
+              >
+                <div>
+                  <h3 className="font-bold text-slate-800 text-sm">
+                    সক্রিয় মূল্যায়ন বছর ও টার্ম নির্ধারণ (সকল ইউজারের জন্য)
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    ইনচার্জ, প্রধান শিক্ষক ও কো-অর্ডিনেটর শুধুমাত্র এখানে নির্ধারিত বছর ও টার্মেই মূল্যায়ন দেখতে ও সংরক্ষণ করতে পারবেন।
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      সক্রিয় বছর (Active Year)
+                    </label>
+                    <input
+                      type="number"
+                      min={2020}
+                      max={2100}
+                      value={editActiveYear}
+                      onChange={(e) => setEditActiveYear(Number(e.target.value))}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      সক্রিয় টার্ম (Active Term)
+                    </label>
+                    <select
+                      value={editActiveTerm}
+                      onChange={(e) => setEditActiveTerm(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white font-semibold"
+                    >
+                      {TERM_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
               {/* Rating Scale Editor */}
               <div className="border border-gray-200 rounded-xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
