@@ -218,11 +218,19 @@ const areAllCriteriaScalesIdentical = (globalScale, category, criteriaList) => {
 };
 
 const getTeacherCategoryStats = (evaluation, cat, maxScaleVal) => {
-  if (!evaluation || !Array.isArray(evaluation.ratings)) {
-    return null;
-  }
-  const catRatings = evaluation.ratings.filter((r) => r.categoryKey === cat.key);
-  if (catRatings.length === 0) return null;
+  if (!evaluation) return null;
+  const catRatings = Array.isArray(evaluation.ratings)
+    ? evaluation.ratings.filter((r) => r.categoryKey === cat.key)
+    : [];
+  const catSubResponses = Array.isArray(evaluation.subSectionResponses)
+    ? evaluation.subSectionResponses.filter(
+        (sr) =>
+          sr.categoryKey === cat.key &&
+          ((sr.scriptCount !== null && sr.scriptCount !== undefined) ||
+            Boolean(sr.remarks))
+      )
+    : [];
+  if (catRatings.length === 0 && catSubResponses.length === 0) return null;
 
   const summaryFromDoc = (evaluation.categoryEvaluations || []).find(
     (ce) => ce.categoryKey === cat.key
@@ -230,8 +238,11 @@ const getTeacherCategoryStats = (evaluation, cat, maxScaleVal) => {
   if (summaryFromDoc) {
     return {
       ...summaryFromDoc,
+      answeredCount: catRatings.length,
       isTextOnly: summaryFromDoc.maxScore === 0,
-      commentCount: catRatings.filter((r) => Boolean(r.textValue)).length,
+      commentCount:
+        catRatings.filter((r) => Boolean(r.textValue)).length +
+        catSubResponses.filter((sr) => Boolean(sr.remarks)).length,
     };
   }
 
@@ -670,47 +681,38 @@ const TeacherEvaluationPage = () => {
       return;
     }
 
-    if (!isSkippingOptional && liveStats.filledCount < liveStats.requiredCount) {
-      toast.error(
-        `অনুগ্রহ করে এই বিভাগের সকল প্রযোজ্য বিষয়ের (${liveStats.filledCount}/${liveStats.requiredCount}) মানদণ্ড নির্বাচন করুন`
-      );
-      return;
-    }
-
     const ratingsPayload = isSkippingOptional
       ? []
-      : activeModalCriteria.map((crit) => {
-          const isSub = Boolean(crit._sub);
-          const mapKey = isSub ? crit._mapKey : crit.key;
-          const baseMeta = isSub
-            ? {
-                criterionKey: crit.key,
-                subSectionKey: crit._sub.key,
-                assignmentId: crit._assignmentId || "",
-                dutyLabel: crit._dutyLabel || "",
-              }
-            : { criterionKey: crit.key };
-          const effType = isSub
-            ? crit.inputType || "scale"
-            : getEffectiveInputType(selectedCategory, crit);
-          if (effType === "text") {
-            return {
-              ...baseMeta,
-              textValue: String(textValuesMap[mapKey] || "").trim(),
-            };
-          }
-          if (effType === "scale_with_text") {
-            return {
-              ...baseMeta,
-              rating: ratingsMap[mapKey],
-              textValue: String(textValuesMap[mapKey] || "").trim(),
-            };
-          }
-          return {
-            ...baseMeta,
-            rating: ratingsMap[mapKey],
-          };
-        });
+      : activeModalCriteria
+          .map((crit) => {
+            const isSub = Boolean(crit._sub);
+            const mapKey = isSub ? crit._mapKey : crit.key;
+            const baseMeta = isSub
+              ? {
+                  criterionKey: crit.key,
+                  subSectionKey: crit._sub.key,
+                  assignmentId: crit._assignmentId || "",
+                  dutyLabel: crit._dutyLabel || "",
+                }
+              : { criterionKey: crit.key };
+            const effType = isSub
+              ? crit.inputType || "scale"
+              : getEffectiveInputType(selectedCategory, crit);
+            if (effType === "text") {
+              const txt = String(textValuesMap[mapKey] || "").trim();
+              return txt ? { ...baseMeta, textValue: txt } : null;
+            }
+            const rVal = ratingsMap[mapKey];
+            const hasRating = rVal !== null && rVal !== undefined && rVal !== "";
+            if (effType === "scale_with_text") {
+              const txt = String(textValuesMap[mapKey] || "").trim();
+              return hasRating && txt
+                ? { ...baseMeta, rating: rVal, textValue: txt }
+                : null;
+            }
+            return hasRating ? { ...baseMeta, rating: rVal } : null;
+          })
+          .filter(Boolean);
 
     const subSectionResponsesPayload =
       !isSkippingOptional && hasCategorySubSections(selectedCategory)
@@ -730,6 +732,21 @@ const TeacherEvaluationPage = () => {
             };
           })
         : [];
+
+    const hasAnySubInput = subSectionResponsesPayload.some(
+      (sr) => sr.scriptCount !== null || Boolean(sr.remarks)
+    );
+    if (
+      !isSkippingOptional &&
+      ratingsPayload.length === 0 &&
+      !hasAnySubInput &&
+      !String(remarks || "").trim()
+    ) {
+      toast.error(
+        "সংরক্ষণের জন্য অন্তত একটি মানদণ্ড, খাতার সংখ্যা বা মন্তব্য প্রদান করুন"
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1057,10 +1074,16 @@ const TeacherEvaluationPage = () => {
                       (activeTabCategoryObj ? [activeTabCategoryObj] : activeCategories).map(
                         (cat, cIdx) => {
                         const catStat = getTeacherCategoryStats(ev, cat, maxScaleVal);
-                        const hasDynamic = (cat.criteria || []).some(
-                          (cr) => cr.dynamicDutyFilter && cr.dynamicDutyFilter !== "none"
-                        );
+                        const hasDynamic =
+                          hasCategorySubSections(cat) ||
+                          (cat.criteria || []).some(
+                            (cr) => cr.dynamicDutyFilter && cr.dynamicDutyFilter !== "none"
+                          );
                         const applicableCriteria = getApplicableCriteriaForTeacher(cat, t);
+                        const isPartialCat =
+                          Boolean(catStat) &&
+                          applicableCriteria.length > 0 &&
+                          (catStat.answeredCount || 0) < applicableCriteria.length;
                         const isNoDutyNA = hasDynamic && applicableCriteria.length === 0 && !catStat;
                         const qCount = t.examDutySummary?.questionDuties?.length || 0;
                         const eCount = t.examDutySummary?.examinerDuties?.length || 0;
@@ -1071,7 +1094,13 @@ const TeacherEvaluationPage = () => {
                             type="button"
                             onClick={() => openCategoryEvaluationModal(t, cat.key)}
                             style={
-                              catStat
+                              isPartialCat
+                                ? {
+                                    backgroundColor: "#fef3c7",
+                                    borderColor: "#d97706",
+                                    color: "#92400e",
+                                  }
+                                : catStat
                                 ? {
                                     backgroundColor: "#dcfce7",
                                     borderColor: "#16a34a",
@@ -1096,7 +1125,15 @@ const TeacherEvaluationPage = () => {
                             }`}
                           >
                             <span className="inline-flex items-center gap-1.5 min-w-0">
-                              {catStat ? (
+                              {isPartialCat ? (
+                                <span
+                                  className="shrink-0 inline-grid h-4 w-4 place-items-center rounded-full text-white"
+                                  style={{ backgroundColor: "#d97706" }}
+                                  title="আংশিক সম্পন্ন"
+                                >
+                                  <FaClock size={8} />
+                                </span>
+                              ) : catStat ? (
                                 <span
                                   className="shrink-0 inline-grid h-4 w-4 place-items-center rounded-full text-white"
                                   style={{ backgroundColor: "#16a34a" }}
@@ -1111,7 +1148,18 @@ const TeacherEvaluationPage = () => {
                                 {getCategoryButtonLabel(cat, cIdx)}
                               </span>
                             </span>
-                            {catStat ? (
+                            {isPartialCat ? (
+                              <span
+                                className="shrink-0 px-1 py-0.5 rounded text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: "#ffffff",
+                                  color: "#b45309",
+                                  border: "1px solid #fcd34d",
+                                }}
+                              >
+                                {catStat.answeredCount || 0}/{applicableCriteria.length}
+                              </span>
+                            ) : catStat ? (
                               <span
                                 className="shrink-0 px-1 py-0.5 rounded text-[10px] font-bold"
                                 style={{
@@ -1362,10 +1410,16 @@ const TeacherEvaluationPage = () => {
                               maxScaleVal
                             );
                             const btnLabel = getCategoryButtonLabel(cat, cIdx);
-                            const hasDynamic = (cat.criteria || []).some(
-                              (cr) => cr.dynamicDutyFilter && cr.dynamicDutyFilter !== "none"
-                            );
+                            const hasDynamic =
+                              hasCategorySubSections(cat) ||
+                              (cat.criteria || []).some(
+                                (cr) => cr.dynamicDutyFilter && cr.dynamicDutyFilter !== "none"
+                              );
                             const applicableCriteria = getApplicableCriteriaForTeacher(cat, t);
+                            const isPartialCat =
+                              Boolean(catStat) &&
+                              applicableCriteria.length > 0 &&
+                              (catStat.answeredCount || 0) < applicableCriteria.length;
                             const isNoDutyNA =
                               hasDynamic && applicableCriteria.length === 0 && !catStat;
                             const qCount = t.examDutySummary?.questionDuties?.length || 0;
@@ -1379,7 +1433,9 @@ const TeacherEvaluationPage = () => {
                                   openCategoryEvaluationModal(t, cat.key)
                                 }
                                 title={
-                                  catStat
+                                  isPartialCat
+                                    ? `${cat.titleBn} — আংশিক সম্পন্ন (${catStat.answeredCount || 0}/${applicableCriteria.length})`
+                                    : catStat
                                     ? `${cat.titleBn} — মূল্যায়ন সম্পন্ন (${
                                         catStat.maxScore > 0
                                           ? `${catStat.totalScore}/${catStat.maxScore}`
@@ -1390,7 +1446,13 @@ const TeacherEvaluationPage = () => {
                                     : `${cat.titleBn} মূল্যায়ন করুন`
                                 }
                                 style={
-                                  catStat
+                                  isPartialCat
+                                    ? {
+                                        backgroundColor: "#fef3c7",
+                                        borderColor: "#d97706",
+                                        color: "#92400e",
+                                      }
+                                    : catStat
                                     ? {
                                         backgroundColor: "#dcfce7",
                                         borderColor: "#16a34a",
@@ -1414,7 +1476,28 @@ const TeacherEvaluationPage = () => {
                                     : "bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700"
                                 }`}
                               >
-                                {catStat ? (
+                                {isPartialCat ? (
+                                  <>
+                                    <span
+                                      className="inline-grid h-4 w-4 place-items-center rounded-full text-white shrink-0"
+                                      style={{ backgroundColor: "#d97706" }}
+                                    >
+                                      <FaClock size={9} />
+                                    </span>
+                                    <span>{btnLabel}</span>
+                                    <span
+                                      className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                      style={{
+                                        backgroundColor: "#ffffff",
+                                        color: "#b45309",
+                                        border: "1px solid #fcd34d",
+                                      }}
+                                    >
+                                      আংশিক ({catStat.answeredCount || 0}/
+                                      {applicableCriteria.length})
+                                    </span>
+                                  </>
+                                ) : catStat ? (
                                   <>
                                     <span
                                       className="inline-grid h-4 w-4 place-items-center rounded-full text-white shrink-0"
@@ -2350,7 +2433,13 @@ const TeacherEvaluationPage = () => {
                     disabled={saving}
                     className="flex-1 sm:flex-initial min-h-[44px] px-5 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition disabled:opacity-50"
                   >
-                    {saving ? "সংরক্ষণ হচ্ছে..." : "এই বিভাগ সংরক্ষণ করুন"}
+                    {saving
+                      ? "সংরক্ষণ হচ্ছে..."
+                      : !(selectedCategory.optional && notApplicable) &&
+                        liveStats.filledCount > 0 &&
+                        liveStats.filledCount < liveStats.requiredCount
+                      ? `আংশিক সংরক্ষণ করুন (${liveStats.filledCount}/${liveStats.requiredCount})`
+                      : "এই বিভাগ সংরক্ষণ করুন"}
                   </button>
                 )}
               </div>
